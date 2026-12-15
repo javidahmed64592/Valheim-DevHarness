@@ -1,0 +1,10 @@
+{
+  "name": "DevHarness",
+  "description": "Lets scripts and AI agents test your mods in the real game: starts Valheim hidden in a throwaway test world, drives it and reports back. Does nothing in normal play.",
+  "version_number": "0.1.0",
+  "dependencies": [
+    "denikson-BepInExPack_Valheim-5.4.2360",
+    "ValheimModding-Jotunn-2.30.3"
+  ],
+  "website_url": "https://github.com/javidahmed64592/Valheim-DevHarness"
+}

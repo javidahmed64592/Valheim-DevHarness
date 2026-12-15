@@ -1,0 +1,53 @@
+<Project>
+  <PropertyGroup>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- ====================================================================
+       Local build paths (not used in CI, which gets the DLLs from NuGet).
+
+       Set these once as environment variables and every mod builds without edits:
+         VALHEIM_DIR          e.g. /path/to/steamapps/common/Valheim
+         BEPINEX_PROFILE_DIR  e.g. /path/to/<mod manager>/profiles/<profile>/BepInEx
+                              (r2modman: ~/.config/r2modmanPlus-local/Valheim/profiles/<profile>/BepInEx)
+
+       Or pass them per build: dotnet build -p:ValheimDir=... -p:BepInExProfileDir=...
+       Otherwise the placeholder paths below are used.
+       ==================================================================== -->
+  <PropertyGroup>
+    <ValheimDir Condition="'$(ValheimDir)' == ''">$(VALHEIM_DIR)</ValheimDir>
+    <ValheimDir Condition="'$(ValheimDir)' == ''">/path/to/steamapps/common/Valheim</ValheimDir>
+    <BepInExProfileDir Condition="'$(BepInExProfileDir)' == ''">$(BEPINEX_PROFILE_DIR)</BepInExProfileDir>
+    <BepInExProfileDir Condition="'$(BepInExProfileDir)' == ''">/path/to/mod manager/profiles/profile/BepInEx</BepInExProfileDir>
+
+    <ManagedDir>$(ValheimDir)/valheim_Data/Managed</ManagedDir>
+    <BepInExCoreDir>$(BepInExProfileDir)/core</BepInExCoreDir>
+    <BepInExPluginsDir>$(BepInExProfileDir)/plugins</BepInExPluginsDir>
+  </PropertyGroup>
+
+  <!-- The unit tests in tests/ (if the mod has any) are a project of their own: they stay out of the mod's build, and
+       see its internal classes. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'Tests'">
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Tests'">
+    <InternalsVisibleTo Include="$(AssemblyName).Tests" />
+  </ItemGroup>
+
+  <!-- With nothing to publicize, as in CI, the publicizer still adds its attribute, without an assembly name. Mono
+       ignores it, but .NET then refuses the tests every internal class ("Undefined resource string ID:0x80070057"). -->
+  <Target Name="RemoveEmptyPublicizerAttribute" AfterTargets="PublicizeAssemblies">
+    <!-- Through a property, as `dotnet new` drops elements whose condition uses an item list. -->
+    <PropertyGroup>
+      <_PublicizedAssemblies>@(Publicize)</_PublicizedAssemblies>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_PublicizedAssemblies)' == ''">
+      <AssemblyAttribute Remove="System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute" />
+    </ItemGroup>
+  </Target>
+</Project>
