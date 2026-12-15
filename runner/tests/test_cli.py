@@ -1,11 +1,13 @@
+import json
 import os
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
 from devharness.cli import build_parser, parse_size
 from devharness.places import HarnessError, Places
-from devharness.session import current, process_name
+from devharness.session import Session, current, process_name
 
 
 def test_sizes() -> None:
@@ -31,7 +33,6 @@ def test_processes_are_known_by_their_program() -> None:
 def test_a_session_whose_game_has_closed_is_not_running(tmp_path: Path) -> None:
     places = Places(tmp_path, tmp_path, tmp_path, tmp_path)
     assert current(places) is None
-    (tmp_path / "session.json").write_text(
-        '{"port": 1, "token": "t", "game_pid": 4194305, "display": ":9", "wayland_display": "g", "run": "r"}'
-    )
+    closed = Session(1, "token", 4194305, 4194305, ":9", "gamescope-9", str(tmp_path))
+    (tmp_path / "session.json").write_text(json.dumps(asdict(closed)))
     assert current(places) is None

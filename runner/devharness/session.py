@@ -2,6 +2,7 @@
 
 import json
 import os
+import resource
 import secrets
 import shutil
 import signal
@@ -42,6 +43,7 @@ class Session:
     port: int
     token: str
     game_pid: int
+    display_pid: int
     display: str
     wayland_display: str
     run: str
@@ -142,6 +144,8 @@ def start(
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
+            # gamescope crashes as it closes; that's harmless, but don't let it fill the disk with dumps.
+            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)),
         )
 
     deadline = time.monotonic() + timeout
@@ -170,7 +174,7 @@ def _wait_for_display(launched: subprocess.Popen[bytes], run: Path, port: int, t
             raise HarnessError("The hidden display didn't start in time.")
         time.sleep(0.1)
     pid, display, wayland_display = (run / "display").read_text(encoding="utf-8").splitlines()
-    return Session(port, token, int(pid), display, wayland_display, str(run))
+    return Session(port, token, int(pid), launched.pid, display, wayland_display, str(run))
 
 
 def _wait_for_world(session: Session, deadline: float) -> dict[str, Any]:
@@ -229,6 +233,7 @@ def stop(places: Places, session: Session, timeout: float = 30) -> bool:
             os.kill(session.game_pid, signal.SIGTERM)
             if not _wait_for_exit(session.game_pid, 5):
                 os.kill(session.game_pid, signal.SIGKILL)
+    _wait_for_exit(session.display_pid, 10)
     (places.home / STATE_FILE).unlink(missing_ok=True)
     return closed
 
