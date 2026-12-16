@@ -26,6 +26,9 @@ GAME_PROCESS = "valheim.x86_64"
 SERVER_PROCESS = "valheim_server.x86_64"
 STATE_FILE = "session.json"
 
+LOADER = Path("doorstop_libs") / "libdoorstop_x64.so"
+"""What loads BepInEx into the game, in a mod manager profile. The game's own folder needn't have it."""
+
 SERVER = "Server"
 """The name of the dedicated server among the players."""
 
@@ -42,7 +45,7 @@ mv "$DEVHARNESS_RUN/display.tmp" "$DEVHARNESS_RUN/display"
 export XDG_CONFIG_HOME="$DEVHARNESS_HOME/config"
 export SteamAppId=892970 SteamGameId=892970
 export DOORSTOP_ENABLED=1 DOORSTOP_TARGET_ASSEMBLY="$DEVHARNESS_HOME/BepInEx/core/BepInEx.Preloader.dll"
-export LD_LIBRARY_PATH="$DEVHARNESS_GAME/doorstop_libs:$DEVHARNESS_GAME/linux64:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$DEVHARNESS_LOADER:$DEVHARNESS_GAME/linux64:${LD_LIBRARY_PATH:-}"
 export LD_PRELOAD="libdoorstop_x64.so${LD_PRELOAD:+:$LD_PRELOAD}"
 exec "./$DEVHARNESS_PROGRAM" "$@"
 """
@@ -194,8 +197,11 @@ def _expect_ready(places: Places, plan: Plan) -> None:
     if not (places.profile / "BepInEx" / "core" / "BepInEx.Preloader.dll").is_file():
         msg = f"There's no BepInEx in {places.profile}. Pick another --profile or set DEVHARNESS_PROFILE_DIR."
         raise HarnessError(msg)
-    if plan.server and (places.server is None or not (places.server / "doorstop_libs").is_dir()):
-        msg = "There's no dedicated server with BepInEx. Install them or set DEVHARNESS_SERVER_DIR to its folder."
+    if not (places.profile / LOADER).is_file():
+        msg = f"{places.profile / LOADER}, which loads BepInEx, isn't there. Reinstall BepInEx in the profile."
+        raise HarnessError(msg)
+    if plan.server and (places.server is None or not (places.server / "valheim_server.x86_64").is_file()):
+        msg = "The dedicated server wasn't found. Install it or set DEVHARNESS_SERVER_DIR to its folder."
         raise HarnessError(msg)
 
     for build in plan.builds:
@@ -282,6 +288,7 @@ def _launch(
         **{variable: value for variable, value in os.environ.items() if variable not in ("DISPLAY", "WAYLAND_DISPLAY")},
         "DEVHARNESS_GAME": str(places.server if is_server else places.game),
         "DEVHARNESS_PROGRAM": "valheim_server.x86_64" if is_server else "valheim.x86_64",
+        "DEVHARNESS_LOADER": str((places.profile / LOADER).parent),
         "DEVHARNESS_RUN": str(run),
         "DEVHARNESS_HOME": str(folder),
         "DEVHARNESS_PORT": str(port),

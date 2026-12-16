@@ -18,7 +18,8 @@ from valheim_devharness.game import Game
 from valheim_devharness.places import HarnessError, Places, find_places
 from valheim_devharness.profile import merge_settings, needed_by, parse_setting
 
-REPO = Path(__file__).resolve().parents[2]
+BUILD = Path(__file__).resolve().parents[2] / "bin" / "Release" / "DevHarness.dll"
+"""The mod as built in the repository this runner is in. It isn't there when just the runner is installed."""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -119,8 +120,7 @@ def _add_session_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--harness-dll",
         type=Path,
-        default=REPO / "bin" / "Release" / "DevHarness.dll",
-        help="the DevHarness mod (default: this repo's Release build)",
+        help="the DevHarness mod (default: the Release build in this runner's repository, or else the profile's)",
     )
 
 
@@ -157,13 +157,25 @@ def _with_options(options: argparse.Namespace, plan: sessions.Plan) -> sessions.
     )
 
 
+def find_harness(places: Places, wanted: Path | None = None) -> Path:
+    """Return the DevHarness mod to start the game with; raise HarnessError if there's none."""
+    if wanted is None:
+        installed = sorted((places.profile / "BepInEx" / "plugins").rglob(BUILD.name))
+        wanted = next((dll for dll in (BUILD, *installed) if dll.is_file()), None)
+        if wanted is None:
+            msg = f"DevHarness isn't in {places.profile}. Install it there with your mod manager, or pick a --profile."
+            raise HarnessError(msg)
+    if not wanted.is_file():
+        msg = f"{wanted} doesn't exist."
+        raise HarnessError(msg)
+    return wanted
+
+
 def _start(options: argparse.Namespace, places: Places, plan: sessions.Plan) -> sessions.Session:
     """Start a session, and print how long it took."""
-    if not options.harness_dll.is_file():
-        msg = f"{options.harness_dll} doesn't exist. Build it with `dotnet build -c Release`."
-        raise HarnessError(msg)
+    harness_dll = find_harness(places, options.harness_dll)
     began = time.monotonic()
-    session, statuses = sessions.start(places, options.harness_dll, plan)
+    session, statuses = sessions.start(places, harness_dll, plan)
     print(f"{' and '.join(statuses)} playing after {time.monotonic() - began:.0f} s.", flush=True)
     return session
 

@@ -2,12 +2,19 @@
 ==============================
 
 Welcome to the |project_name| documentation!
-Starts Valheim hidden in a throwaway test world with the DevHarness mod, plays it and checks mods in it. See the README for usage, and :class:`valheim_devharness.game.Game` for what a check can do.
+DevHarness tests Valheim mods in the real game: it starts Valheim hidden in a throwaway test world, plays it with real key presses, and reports which of your checks passed. It's made for scripts and AI agents, and runs on Linux.
 
-.. note::
-   Ensure you enable GitHub Pages in your repository settings to host this documentation online:
+Start with :doc:`sessions`. Everything a check can do is in :class:`valheim_devharness.game.Game`.
 
-   ``Settings > Pages > Source: GitHub Actions > Save``
+.. toctree::
+   :maxdepth: 2
+   :caption: Guide
+
+   sessions
+   checks
+   measuring
+   players
+   problems
 
 API Reference
 =============

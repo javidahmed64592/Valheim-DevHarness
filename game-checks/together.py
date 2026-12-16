@@ -1,7 +1,7 @@
 """DevHarness itself: two sessions play in one world, the first one's.
 
-Run it in runner/ with `uv run devharness --profile Dev check ../game-checks/together.py`. For a dedicated server,
-see Valheim-BetterChatting's game-checks/chat.py.
+Run it with `devharness --profile Dev check together.py`. For a dedicated server, see
+Valheim-BetterChatting's game-checks/chat.py.
 """
 
 PLAYERS = 2

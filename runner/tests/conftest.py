@@ -111,10 +111,11 @@ def computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Places
     places = Places(tmp_path / "game", tmp_path / "profile", tmp_path / "worlds", tmp_path / "home", server)
     write_program(places.game / "valheim.x86_64", FAKE_GAME.format(python=PYTHON))
     write_program(server / "valheim_server.x86_64", FAKE_GAME.format(python=PYTHON))
-    (server / "doorstop_libs").mkdir()
     for folder in (places.profile / "BepInEx/core", places.profile / "BepInEx/plugins/Me-Pets", places.worlds):
         folder.mkdir(parents=True)
     (places.profile / "BepInEx/core/BepInEx.Preloader.dll").touch()
+    (places.profile / "doorstop_libs").mkdir()
+    (places.profile / "doorstop_libs/libdoorstop_x64.so").touch()
     (places.profile / "BepInEx/plugins/Me-Pets/Pets.dll").write_text("released")
     (tmp_path / "DevHarness.dll").touch()
 

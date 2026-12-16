@@ -1,8 +1,8 @@
 """Everyday situations to measure any mod in, such as standing still, building and fighting.
 
-Run it in runner/ to see what a mod takes of a frame, or what it changes compared with the game without it:
-    uv run devharness --profile Dev measure ../game-checks/everyday.py --mod BetterHammer
-    uv run devharness --profile Dev measure ../game-checks/everyday.py --mod BetterHammer --against none
+See what a mod takes of a frame, or what it changes compared with the game without it:
+    devharness --profile Dev measure everyday.py --mod BetterHammer
+    devharness --profile Dev measure everyday.py --mod BetterHammer --against none
 """
 
 import math
