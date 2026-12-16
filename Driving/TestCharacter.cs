@@ -44,6 +44,8 @@ internal static class TestCharacter
                 ["text"] = Hud.instance.m_hoverName.text,
             },
             ["creature"] = hoveredCreature != null ? Things.Id(hoveredCreature.m_nview) : null,
+            // What the tool in hand places, or null without one.
+            ["piece"] = player.InPlaceMode() && player.GetSelectedPiece() is { } piece && piece != null ? piece.gameObject.name : null,
             ["effects"] = new JArray(player.GetSEMan().GetStatusEffects().Select(effect => effect.name).ToArray<object>()),
             ["inventory"] = new JArray(player.GetInventory().GetAllItems().Select(Describe).ToArray<object>()),
             ["day"] = EnvMan.instance.GetDay(),
@@ -117,6 +119,25 @@ internal static class TestCharacter
             ?? throw new CommandException($"There's no room for {count} {prefab}.");
         ItemDrop.ItemData given = player.GetInventory().GetAllItems().Find(found => !before.Contains(found)) ?? added;
         return equip && !player.EquipItem(given) ? throw new CommandException($"{prefab} can't be equipped now.") : Describe(given);
+    }
+
+    /// <summary>Picks what the tool in hand places, as clicking on it in the build menu does.</summary>
+    /// <exception cref="CommandException">There's no tool in hand, or it can't place that now.</exception>
+    public static void SelectPiece(string prefab)
+    {
+        Player player = Player;
+        if (!player.InPlaceMode())
+        {
+            throw new CommandException("There's no tool for building in hand.");
+        }
+
+        Piece piece = player.m_buildPieces.m_pieces.Select(found => found.GetComponent<Piece>())
+            .FirstOrDefault(found => found.gameObject.name == prefab)
+            ?? throw new CommandException($"The tool in hand has no piece {prefab}.");
+        if (!player.SetSelectedPiece(piece))
+        {
+            throw new CommandException($"The character doesn't know how to build {prefab} yet. The console command nocost on allows every piece.");
+        }
     }
 
     private static JObject Describe(ItemDrop.ItemData item)

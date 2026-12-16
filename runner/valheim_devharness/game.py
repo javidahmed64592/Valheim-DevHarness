@@ -9,6 +9,7 @@ from typing import Any
 from valheim_devharness import session as sessions
 from valheim_devharness.client import Client, CommandError
 from valheim_devharness.controls import Controls
+from valheim_devharness.measuring import Measured, measure
 from valheim_devharness.places import HarnessError
 
 Thing = dict[str, Any]
@@ -96,6 +97,10 @@ class Game:
         """Save a picture of the game."""
         return sessions.screenshot(self._running, target)
 
+    def measure(self, seconds: float = 5) -> Measured:
+        """Return how fast the game runs and what each mod takes of it. Takes twice the seconds and a little more."""
+        return measure(self._client.send, seconds)
+
     # Changing the world
 
     def console(self, line: str) -> list[str]:
@@ -132,6 +137,10 @@ class Game:
     def give(self, item: str, count: int = 1, quality: int = 1, *, equip: bool = False) -> dict[str, Any]:
         """Put an item in the inventory, and equip it if asked."""
         return dict(self.send("give", item=item, count=count, quality=quality, equip=equip))
+
+    def select(self, piece: str) -> None:
+        """Pick what the tool in hand places, such as `wood_floor`. The console's `nocost on` allows every piece."""
+        self.send("select", piece=piece)
 
     def save_on(self, thing: Thing, name: str, kind: str, value: Any) -> None:  # noqa: ANN401
         """Change a value saved on a thing."""

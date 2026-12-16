@@ -10,6 +10,7 @@ from valheim_devharness.profile import (
     build_bepinex,
     copy_world,
     merge_settings,
+    needed_by,
     parse_setting,
     select_mods,
     write_settings,
@@ -38,6 +39,12 @@ def plugins(tmp_path: Path) -> Path:
 def test_mods_bring_what_they_depend_on_once(plugins: Path) -> None:
     """Dependencies come along, without BepInEx itself."""
     assert [mod.name for mod in select_mods(plugins, ["pets", "Jotunn"])] == ["Me-Pets", "ValheimModding-Jotunn"]
+
+
+def test_what_mods_need_is_known_without_them(plugins: Path) -> None:
+    """A mod that another one needs isn't left when it's one of those left out."""
+    assert needed_by(plugins, ["Pets", "Unrelated"]) == ["Jotunn"]
+    assert needed_by(plugins, ["pets", "jotunn"]) == []
 
 
 def test_a_missing_dependency_says_who_needs_it(plugins: Path) -> None:

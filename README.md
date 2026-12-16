@@ -57,6 +57,7 @@ Keys and clicks go to the hidden display only, so mods see a real keyboard and m
 | `spawn`, `remove` | Make a `prefab` (with `distance` or `position`, `level`, `tamed`), or take one away by `id` |
 | `read`, `write` | Values saved on a thing: `{"id": ..., "fields": {"level": "int"}}`, or one `name`, `kind` and `value` |
 | `give` | Put an `item` in the inventory (`count`, `quality`, `equip`) |
+| `select` | Pick the `piece` that the hammer or other tool in hand places |
 | `look`, `move` | Turn the camera to an `id` or `position`; put the character at a `position` nearby |
 | `windows` | The texts on the screen with where their letters are, and the buttons with where to click them |
 | `events` | Messages and hits `since` a number, which `state` gives as `lastEvent` |
@@ -84,6 +85,31 @@ uv run devharness --profile Dev check ../path/to/checks.py   # --only bonding, -
 It starts the game if it isn't running, prints `PASS` or `FAIL` for each check, and saves a report and a picture of each failure.
 A check also fails when anything logs an error while it runs.
 `MODS`, `SETTINGS` and `WORLD` at the top of the file say what to start with, and `before_each(game)` runs before every check.
+
+### Measuring
+
+`measure` shows how long frames take, how much memory they use up, and what each mod and each of its methods takes of them:
+
+```bash
+uv run devharness --profile Dev measure ../game-checks/everyday.py --mod BetterHammer                          # what it takes
+uv run devharness --profile Dev measure ../game-checks/everyday.py --mod BetterHammer --against none           # what changes with it
+uv run devharness --profile Dev measure ../game-checks/everyday.py --mod BetterHammer --against old/BetterHammer.dll
+uv run devharness measure                                                                                      # the running session as it is
+```
+
+```
+A hammer in hand, with a workbench to place in front.
+  frame    2.76 -> 3.06 ms typically (+0.30, a clear difference: rounds of the same build differ by up to 0.11)
+  mods         0.6 µs ->    80.6 µs a frame
+               0.0 µs ->    56.2 µs  Better Hammer
+               0.6 µs ->    24.5 µs  Jotunn
+```
+
+- The frame rate isn't limited while measuring, so a frame takes as long as the work in it.
+- [`everyday.py`](https://github.com/javidahmed64592/Valheim-DevHarness/blob/main/game-checks/everyday.py) has scenes for any mod: standing still, the inventory open, building, and monsters around. Write your own for what your mod does: functions called `scene_...` in a file like the checks', which bring a situation about and return.
+- `--against` takes `none`, another build, or a setting such as `"author.mod:Section:Name=Value"`. It starts the game twice for each, in turns. About one in fifteen differences it then calls clear is chance, so look again with `--rounds 3` when it matters.
+- Timed are Harmony patches, what transpilers call, `Update`, `LateUpdate`, `FixedUpdate`, `OnGUI` and coroutines. What Harmony itself adds, and what a mod makes the game do, such as draw more, only shows in the frames.
+- In a check, `game.measure()` returns the same: `game.expect(game.measure().mod("BetterHammer") < 0.1, "it should take less than 0.1 ms a frame")`.
 
 ### Several Players
 

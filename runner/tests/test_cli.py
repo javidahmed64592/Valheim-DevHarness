@@ -156,3 +156,114 @@ def test_checks_use_a_session_that_fits(run: Run, dll: tuple[str, str], tmp_path
     assert code == 1
     assert "other players, mods, builds or settings" in err
     assert run("status")[0] == 0
+
+
+SCENES = """
+MODS = ["Pets"]
+
+def scene_idle(game):
+    game.send("idle")
+
+def scene_busy(game):
+    game.send("busy")
+"""
+
+
+@pytest.fixture
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Don't wait for the game to settle."""
+    monkeypatch.setattr("valheim_devharness.measuring.SETTLE", 0)
+
+
+@pytest.mark.usefixtures("quick")
+def test_the_game_is_measured_as_it_is(run: Run, dll: tuple[str, str], tmp_path: Path) -> None:
+    """Without a file, the running session is."""
+    code, _, err = run("measure")
+    assert code == 1
+    assert "Name a file of scenes, or start a session" in err
+
+    assert run("start", "Pets", *dll)[0] == 0
+    code, out, _ = run("measure", "--seconds", "0.01", "--output", str(tmp_path / "now.json"))
+    assert code == 0
+    assert "4.00 ms typically" in out
+    assert "500.0 µs  Pets: Pets.Plugin.Update" in out
+    assert json.loads((tmp_path / "now.json").read_text())["now"]["As it is now"][0]["fps"] == 250
+    assert run("measure", "--against", "none")[0] == 1
+
+
+@pytest.mark.usefixtures("quick")
+def test_scenes_are_measured_in_their_own_session(run: Run, dll: tuple[str, str], tmp_path: Path) -> None:
+    """The mods can be others than the file names. Without any, no method is timed."""
+    file = tmp_path / "scenes.py"
+    file.write_text(SCENES)
+
+    code, out, _ = run("measure", str(file), "--seconds", "0.01", "--only", "idle", *dll)
+    assert code == 0
+    assert "\nidle\n" in out
+    assert "busy" not in out
+    assert run("status")[0] == 1
+
+    code, _, err = run("measure", str(file), "--mod", "Cats", *dll)
+    assert code == 1
+    assert "Cats isn't in" in err
+
+
+@pytest.mark.usefixtures("quick")
+def test_scenes_are_compared_in_turns(
+    run: Run, dll: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every other round starts with the other one, so that what changes over time counts for both."""
+    file = tmp_path / "scenes.py"
+    file.write_text(SCENES)
+    slow = tmp_path / "Pets.dll"
+    slow.write_text("slow")
+    started: list[tuple[list[str], list[str]]] = []
+    real_start = cli.sessions.start
+
+    def start(places: Places, harness_dll: Path, plan: cli.sessions.Plan) -> object:
+        started.append((plan.mods, [build.name for build in plan.builds]))
+        return real_start(places, harness_dll, plan)
+
+    monkeypatch.setattr(cli.sessions, "start", start)
+
+    code, out, _ = run("measure", str(file), "--seconds", "0.01", "--only", "idle", "--against", str(slow), *dll)
+    assert code == 0
+    assert "6.00 -> 4.00 ms typically (-2.00, a clear difference" in out
+    assert started == [(["Pets"], builds) for builds in (["Pets.dll"], [], [], ["Pets.dll"])]
+
+    started.clear()
+    options = ("--rounds", "1", "--use", str(slow), "--against", "none")
+    code, out, _ = run("measure", str(file), "--seconds", "0.01", "--only", "idle", *options, *dll)
+    assert code == 0
+    assert "4.00 -> 6.00 ms typically (+2.00, one round" in out
+    assert [mods for mods, _ in started] == [[], ["Pets"]]
+
+
+def test_what_to_compare_with(computer: Places) -> None:
+    """Another build replaces one of the same name, and settings are added to the others."""
+    old, other, new = Path("/old/Pets.dll"), Path("/old/Cats.dll"), Path("/new/Pets.dll")
+    plan = cli.sessions.Plan(["Pets"], {"Server": ["Pets"]}, [new, other], {"me.pets": {"Bond": {"Max": 3}}})
+
+    assert cli.against(computer, plan, [str(old)]).builds == [other, old]
+    changed = cli.against(computer, plan, ["me.pets:Debug:DisabledFeatures=Bite"])
+    assert changed.settings == {"me.pets": {"Bond": {"Max": 3}, "Debug": {"DisabledFeatures": "Bite"}}}
+    assert changed.builds == plan.builds
+    without = cli.against(computer, plan, ["none"])
+    assert (without.mods, without.mods_of) == ([], {"Server": []})
+    with pytest.raises(HarnessError, match="nothing else to change"):
+        cli.against(computer, plan, ["none", str(old)])
+
+
+def test_comparing_needs_the_game_to_itself(run: Run, dll: tuple[str, str], tmp_path: Path) -> None:
+    """It can't use a session that's running, or leave one."""
+    file = tmp_path / "scenes.py"
+    file.write_text(SCENES)
+
+    for options in (("--keep",), ("--rounds", "0")):
+        code, _, err = run("measure", str(file), "--against", "none", *options, *dll)
+        assert code == 1
+        assert "at least one round" in err
+    assert run("start", "Pets", *dll)[0] == 0
+    code, _, err = run("measure", str(file), "--against", "none", *dll)
+    assert code == 1
+    assert "A session is running" in err

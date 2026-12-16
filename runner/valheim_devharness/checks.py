@@ -58,14 +58,25 @@ def load(file: Path) -> ModuleType:
 
 def checks_in(module: ModuleType, only: list[str]) -> list[FunctionType]:
     """Return a file's checks in the order they're written, or just those with one of some texts in their name."""
-    checks = [
-        value for name, value in vars(module).items() if name.startswith("check_") and isinstance(value, FunctionType)
+    return functions_in(module, "check", only)
+
+
+def functions_in(module: ModuleType, kind: str, only: list[str]) -> list[FunctionType]:
+    """Return a file's functions of a kind, such as `check`; see `checks_in`."""
+    found = [
+        value for name, value in vars(module).items() if name.startswith(f"{kind}_") and isinstance(value, FunctionType)
     ]
     if only:
-        checks = [check for check in checks if any(text in check.__name__ for text in only)]
-    if not checks:
-        raise HarnessError("There are no checks to run." if not only else f"No check is called {' or '.join(only)}.")
-    return checks
+        found = [function for function in found if any(text in function.__name__ for text in only)]
+    if not found:
+        raise HarnessError(f"There are no {kind}s to run." if not only else f"No {kind} is called {' or '.join(only)}.")
+    return found
+
+
+def title_of(function: FunctionType, kind: str) -> str:
+    """Return the first line of what a function says it's about, or its name without its kind."""
+    name = function.__name__.removeprefix(f"{kind}_").replace("_", " ")
+    return (function.__doc__ or name).strip().splitlines()[0]
 
 
 def plan(module: ModuleType) -> Plan:
@@ -94,8 +105,11 @@ def run(module: ModuleType, checks: list[FunctionType], games: dict[str, Game], 
     return results
 
 
-def call(function: FunctionType, games: dict[str, Game]) -> None:
-    """Call a check with the players, and the server, its parameters name. Any other first one is the first player."""
+def call(function: FunctionType, games: dict[str, Game]) -> object:
+    """Call a check with the players, and the server, its parameters name. Any other first one is the first player.
+
+    Returns what it returns.
+    """
     others = {name.lower(): game for name, game in games.items() if name != PLAYERS[0]}
     wanted = []
     for position, name in enumerate(inspect.signature(function).parameters):
@@ -103,23 +117,38 @@ def call(function: FunctionType, games: dict[str, Game]) -> None:
             msg = f"{function.__name__} asks for {name}, but there are only {', '.join(games)}. Set PLAYERS or SERVER."
             raise HarnessError(msg)
         wanted.append(others.get(name) or games[PLAYERS[0]])
-    function(*wanted)
+    return function(*wanted)
 
 
-def _errors(games: dict[str, Game]) -> dict[str, list[dict[str, str]]]:
+def prepare(module: ModuleType, games: dict[str, Game]) -> None:
+    """Call a file's `before_each`, if it has one."""
+    before_each = getattr(module, "before_each", None)
+    if before_each is not None:
+        call(before_each, games)
+
+
+def logged_errors(games: dict[str, Game]) -> dict[str, list[dict[str, str]]]:
+    """Return the errors in each game's log."""
     return {name: game.log("Error", "Fatal") for name, game in games.items()}
+
+
+def new_errors(before: dict[str, list[dict[str, str]]], games: dict[str, Game]) -> list[str]:
+    """Return the errors logged since `logged_errors` was asked, with who logged them."""
+    return [
+        f"{f'{player}, ' if len(games) > 1 else ''}{entry['source']}: {entry['text']}"
+        for player, logged in logged_errors(games).items()
+        for entry in logged[len(before[player]) :]
+    ]
 
 
 def _run_one(module: ModuleType, check: FunctionType, games: dict[str, Game], output: Path) -> Result:
     name = check.__name__.removeprefix("check_")
-    title = (check.__doc__ or name.replace("_", " ")).strip().splitlines()[0]
-    before = _errors(games)
+    title = title_of(check, "check")
+    before = logged_errors(games)
     began = time.monotonic()
     problem = None
     try:
-        prepare = getattr(module, "before_each", None)
-        if prepare is not None:
-            call(prepare, games)
+        prepare(module, games)
         call(check, games)
     except (CheckFailed, CommandError) as error:
         problem = f"{error}{_line(error, module)}"
@@ -129,11 +158,7 @@ def _run_one(module: ModuleType, check: FunctionType, games: dict[str, Game], ou
     except Exception:
         problem = traceback.format_exc()
     seconds = time.monotonic() - began
-    errors = [
-        f"{f'{player}, ' if len(games) > 1 else ''}{entry['source']}: {entry['text']}"
-        for player, logged in _errors(games).items()
-        for entry in logged[len(before[player]) :]
-    ]
+    errors = new_errors(before, games)
     if problem is None and errors:
         problem = "Something logged an error."
     result = Result(name, title, problem is None, round(seconds, 1), problem, [], errors)

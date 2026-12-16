@@ -51,6 +51,13 @@ def select_mods(plugins: Path, wanted: Iterable[str]) -> list[Path]:
     return list(selected.values())
 
 
+def needed_by(plugins: Path, mods: Iterable[str]) -> list[str]:
+    """Return the names of everything some mods depend on, without those mods."""
+    names = {name.lower() for name in mods}
+    selected = [folder.name.split("-", 1)[-1] for folder in select_mods(plugins, names)]
+    return [name for name in selected if name.lower() not in names]
+
+
 def use_builds(plugins: Path, builds: Iterable[Path]) -> None:
     """Replace the mods' DLLs with builds of the same name. A mod that isn't loaded is left out."""
     for build in builds:

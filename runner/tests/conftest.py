@@ -25,7 +25,8 @@ DISPLAY=:9 GAMESCOPE_WAYLAND_DISPLAY=gamescope-9 "$@"
 
 # Answers like the mod does, as a guest too. The session's world says what goes wrong.
 FAKE_GAME = """#!{python}
-import json, os, socket, sys, time
+import glob, json, os, socket, sys, time
+dlls = glob.glob(os.environ["DEVHARNESS_HOME"] + "/BepInEx/plugins/*Pets/*.dll")
 world = os.environ["DEVHARNESS_WORLD"]
 if world == "Crash":
     time.sleep(0.5)
@@ -48,7 +49,13 @@ while True:
             result = {{"phase": phase, "problem": "The world is broken.", "world": world, "game": "1.0", "mods": {{}},
                       "character": os.environ["DEVHARNESS_CHARACTER"], "role": os.environ.get("DEVHARNESS_ROLE")}}
             stubborn = request["command"] == "quit" and world == "Stubborn"
-            if request["command"] not in ("status", "quit"):
+            if request["command"] == "measured":
+                # A build called slow makes the frames longer.
+                took = 6.0 if any("slow" in open(dll).read() for dll in dlls) else 4.0
+                result = {{"frames": [took] * 100, "allocated": 100000, "collections": 1, "untimed": {{}}, "methods": [
+                    {{"mod": "Pets", "name": "Pets.Plugin.Update", "role": "update", "patched": [], "calls": 100,
+                      "ms": 100.0 * (took - 3.5), "worst": took, "allocated": 0}}] if dlls else []}}
+            elif request["command"] not in ("status", "quit"):
                 result = request["args"].get("line", "").split() or request["args"]
             answer = {{"id": request["id"], "ok": not stubborn, "result": result, "error": "Not now."}}
             lines.write(json.dumps(answer) + "\\n")

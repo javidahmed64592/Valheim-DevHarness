@@ -99,7 +99,7 @@ def check_things(game):
 
 
 def check_items(game):
-    """Items can be given and equipped."""
+    """Items can be given and equipped, and a piece picked to build."""
 
     def wood():
         return sum(item["count"] for item in game.state()["inventory"] if item["prefab"] == "Wood")
@@ -109,3 +109,19 @@ def check_items(game):
     game.expect(wood() == before + 20, f"there should be {before + 20} wood, not {wood()}")
     club = game.give("Club", equip=True)
     game.expect(club["equipped"], "the club should be in hand")
+    game.give("Hammer", equip=True)
+    game.wait_until(lambda: game.state()["piece"], "the hammer to be in hand")
+    game.console("nocost on")
+    game.select("wood_floor")
+    game.expect(game.state()["piece"] == "wood_floor", "the floor should be picked")
+    game.console("nocost off")
+
+
+def check_measuring(game):
+    """The game can be measured, again and again, and runs on as before."""
+    for _ in range(2):
+        measured = game.measure(seconds=1)
+        game.expect(measured.frames > 20, f"it should have had more than {measured.frames} frames in a second")
+        game.expect(0 < measured.typical <= measured.slow <= measured.worst, f"its frames took {measured}")
+        game.expect(not measured.untimed, f"these couldn't be timed: {measured.untimed}")
+    check_walking(game)
