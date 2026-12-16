@@ -1,10 +1,12 @@
+"""Tests for building the folders a session runs in."""
+
 import json
 from pathlib import Path
 
 import pytest
 
-from devharness.places import HarnessError
-from devharness.profile import (
+from valheim_devharness.places import HarnessError
+from valheim_devharness.profile import (
     build_bepinex,
     copy_world,
     merge_settings,
@@ -15,6 +17,7 @@ from devharness.profile import (
 
 
 def add_mod(plugins: Path, name: str, *needs: str) -> None:
+    """Add a mod to a plugins folder."""
     folder = plugins / name
     folder.mkdir(parents=True)
     # Some manifests on Thunderstore start with a byte order mark.
@@ -23,6 +26,7 @@ def add_mod(plugins: Path, name: str, *needs: str) -> None:
 
 @pytest.fixture
 def plugins(tmp_path: Path) -> Path:
+    """Make a plugins folder with a few mods that need each other."""
     plugins = tmp_path / "source" / "plugins"
     add_mod(plugins, "Me-Pets", "denikson-BepInExPack_Valheim-5.4.2360", "ValheimModding-Jotunn-2.30.3")
     add_mod(plugins, "ValheimModding-Jotunn", "denikson-BepInExPack_Valheim-5.4.2360")
@@ -32,15 +36,18 @@ def plugins(tmp_path: Path) -> Path:
 
 
 def test_mods_bring_what_they_depend_on_once(plugins: Path) -> None:
+    """Dependencies come along, without BepInEx itself."""
     assert [mod.name for mod in select_mods(plugins, ["pets", "Jotunn"])] == ["Me-Pets", "ValheimModding-Jotunn"]
 
 
 def test_a_missing_dependency_says_who_needs_it(plugins: Path) -> None:
+    """The error names both mods."""
     with pytest.raises(HarnessError, match="Lost_Mod, which Broken needs, isn't in"):
         select_mods(plugins, ["Broken"])
 
 
 def test_the_session_gets_only_the_chosen_mods_and_default_settings(tmp_path: Path, plugins: Path) -> None:
+    """Nothing else of the profile is copied."""
     source = plugins.parent
     (source / "core").mkdir()
     (source / "core" / "BepInEx.dll").touch()
@@ -59,6 +66,7 @@ def test_the_session_gets_only_the_chosen_mods_and_default_settings(tmp_path: Pa
 
 
 def test_worlds_are_copied_in_both_formats(tmp_path: Path) -> None:
+    """A world is a folder, or a pair of files from before that."""
     worlds, target = tmp_path / "worlds", tmp_path / "target"
     (worlds / "New").mkdir(parents=True)
     (worlds / "New" / "1.chunk").touch()
@@ -72,6 +80,7 @@ def test_worlds_are_copied_in_both_formats(tmp_path: Path) -> None:
 
 
 def test_settings_are_written_as_bepinex_reads_them(tmp_path: Path) -> None:
+    """Later settings win, and true is written in lower case."""
     settings = merge_settings(
         {"me.pets": {"Bond": {"Max Level": 10, "Enabled": True}}},
         parse_setting("me.pets:Bond:Max Level = 3"),
@@ -85,10 +94,12 @@ def test_settings_are_written_as_bepinex_reads_them(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("wrong", ["", "me.pets", "me.pets:Bond", "me.pets:Bond:Max Level"])
 def test_a_setting_without_all_its_parts_is_refused(wrong: str) -> None:
+    """The error shows what one looks like."""
     with pytest.raises(HarnessError, match="isn't a setting"):
         parse_setting(wrong)
 
 
 def test_settings_stay_in_the_config_folder(tmp_path: Path) -> None:
+    """A GUID can't lead out of it."""
     with pytest.raises(HarnessError, match="isn't a mod's GUID"):
         write_settings(tmp_path, {"../elsewhere": {"A": {"B": 1}}})

@@ -13,9 +13,9 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from devharness.client import Client
-from devharness.places import HarnessError, Places
-from devharness.profile import Settings, build_bepinex, copy_world, select_mods, write_settings
+from valheim_devharness.client import Client
+from valheim_devharness.places import HarnessError, Places
+from valheim_devharness.profile import Settings, build_bepinex, copy_world, select_mods, write_settings
 
 GAME_PROCESS = "valheim.x86_64"
 STATE_FILE = "session.json"
@@ -63,7 +63,7 @@ def process_name(pid: int) -> str | None:
     """Return the file name of a running process's program, or None when there's no such process."""
     try:
         # A program replaced on disk while it runs has " (deleted)" after its path.
-        return Path(os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)")).name  # noqa: PTH115
+        return Path(os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)")).name
     except OSError:
         return None
 
@@ -90,12 +90,31 @@ def free_port() -> int:
         return int(probe.getsockname()[1])
 
 
+def _expect_ready(places: Places) -> None:
+    """Raise HarnessError if something a session needs is missing, or the game is open."""
+    games = running_games()
+    if games:
+        msg = f"Valheim is already running (process {games[0]}). Close it first."
+        raise HarnessError(msg)
+    if shutil.which("gamescope") is None:
+        msg = "gamescope isn't installed. It provides the hidden display."
+        raise HarnessError(msg)
+    if shutil.which("xdotool") is None:
+        msg = "xdotool isn't installed. It presses the keys."
+        raise HarnessError(msg)
+
+    if not (places.profile / "BepInEx" / "core" / "BepInEx.Preloader.dll").is_file():
+        msg = f"There's no BepInEx in {places.profile}. Pick another --profile or set DEVHARNESS_PROFILE_DIR."
+        raise HarnessError(msg)
+
+
 def start(
     places: Places,
     harness_dll: Path,
     mods: list[str],
     world: str,
     character: str,
+    *,
     size: tuple[int, int],
     timeout: float,
     settings: Settings | None = None,
@@ -105,19 +124,7 @@ def start(
     Returns the session and the game's status. When it doesn't get there, the game is stopped and HarnessError says
     why and where the logs are.
     """
-    games = running_games()
-    if games:
-        raise HarnessError(f"Valheim is already running (process {games[0]}). Close it first.")
-    if shutil.which("gamescope") is None:
-        raise HarnessError("gamescope isn't installed. It provides the hidden display.")
-    if shutil.which("xdotool") is None:
-        raise HarnessError("xdotool isn't installed. It presses the keys.")
-
-    if not (places.profile / "BepInEx" / "core" / "BepInEx.Preloader.dll").is_file():
-        raise HarnessError(
-            f"There's no BepInEx in {places.profile}. Pick another --profile or set DEVHARNESS_PROFILE_DIR."
-        )
-
+    _expect_ready(places)
     home = places.home / "session"
     if home.exists():
         shutil.rmtree(home)
@@ -148,16 +155,16 @@ def start(
     display = ["gamescope", "--backend", "headless", "-W", width, "-H", height, "-w", width, "-h", height, "-r", "60"]
     game = [str(script), "-console", "-screen-width", width, "-screen-height", height, "-screen-fullscreen", "0"]
     with (run / "display.log").open("wb") as log:
-        launched = subprocess.Popen(
+        launched = subprocess.Popen(  # noqa: S603  # nosec B603 - our own command, no shell
             [*display, "--", *game],
             env=environment,
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
-            # gamescope crashes as it closes; that's harmless, but don't let it fill the disk with dumps.
-            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)),
         )
+    # gamescope crashes as it closes; that's harmless, but don't let it fill the disk with dumps.
+    resource.prlimit(launched.pid, resource.RLIMIT_CORE, (0, 0))
 
     deadline = time.monotonic() + timeout
     session: Session | None = None
@@ -173,16 +180,19 @@ def start(
         else:
             launched.terminate()
         if isinstance(error, HarnessError):
-            raise HarnessError(f"{error}\nLogs: {log_file(places)} and {run / 'display.log'}") from error
+            msg = f"{error}\nLogs: {log_file(places)} and {run / 'display.log'}"
+            raise HarnessError(msg) from error
         raise
 
 
 def _wait_for_display(launched: subprocess.Popen[bytes], run: Path, port: int, token: str, deadline: float) -> Session:
     while not (run / "display").is_file():
         if launched.poll() is not None:
-            raise HarnessError(f"The hidden display closed with code {launched.returncode}.")
+            msg = f"The hidden display closed with code {launched.returncode}."
+            raise HarnessError(msg)
         if time.monotonic() > deadline:
-            raise HarnessError("The hidden display didn't start in time.")
+            msg = "The hidden display didn't start in time."
+            raise HarnessError(msg)
         time.sleep(0.1)
     pid, display, wayland_display = (run / "display").read_text(encoding="utf-8").splitlines()
     return Session(port, token, int(pid), launched.pid, display, wayland_display, str(run))
@@ -196,7 +206,8 @@ def _wait_for_world(session: Session, deadline: float) -> dict[str, Any]:
         name = process_name(session.game_pid)
         seen = seen or name == GAME_PROCESS
         if name is None or (seen and name != GAME_PROCESS):
-            raise HarnessError(f"The game closed while it was {phase}.")
+            msg = f"The game closed while it was {phase}."
+            raise HarnessError(msg)
         try:
             with session.client() as client:
                 status = client.send("status")
@@ -209,7 +220,8 @@ def _wait_for_world(session: Session, deadline: float) -> dict[str, Any]:
         if phase == "failed":
             raise HarnessError(status["problem"])
         time.sleep(0.5)
-    raise HarnessError(f"The game was still {phase} when the time ran out.")
+    msg = f"The game was still {phase} when the time ran out."
+    raise HarnessError(msg)
 
 
 def screenshot(session: Session, target: Path) -> Path:
@@ -218,7 +230,8 @@ def screenshot(session: Session, target: Path) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.unlink(missing_ok=True)
     environment = {**os.environ, "GAMESCOPE_WAYLAND_DISPLAY": session.wayland_display}
-    subprocess.run(["gamescopectl", "screenshot", str(target)], env=environment, check=True, capture_output=True)
+    command = [shutil.which("gamescopectl") or "gamescopectl", "screenshot", str(target)]
+    subprocess.run(command, env=environment, check=True, capture_output=True)  # noqa: S603  # nosec B603 - fixed tool
     # The display writes the file after the command returns.
     deadline = time.monotonic() + 10
     size = -1
@@ -227,7 +240,8 @@ def screenshot(session: Session, target: Path) -> Path:
             return target
         size = target.stat().st_size if target.is_file() else -1
         time.sleep(0.2)
-    raise HarnessError(f"The screenshot {target} wasn't written.")
+    msg = f"The screenshot {target} wasn't written."
+    raise HarnessError(msg)
 
 
 def stop(places: Places, session: Session, timeout: float = 30) -> bool:

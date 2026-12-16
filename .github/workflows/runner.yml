@@ -7,15 +7,62 @@ on:
   pull_request:
 
 jobs:
-  runner:
+  python-validate:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: runner
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked
-      - run: uv run ruff format --check .
-      - run: uv run ruff check .
-      - run: uv run pytest
+      - uses: ./.github/actions/runner-to-root
+      - uses: javidahmed64592/actions-template-python/actions/setup/setup-uv-python@main
+      - uses: javidahmed64592/actions-template-python/actions/setup/install-python-dev@main
+      - uses: javidahmed64592/actions-template-python/actions/ci/python-validate@main
+        with:
+          frontend-dir-exists: false
+
+  python-code-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/runner-to-root
+      - uses: javidahmed64592/actions-template-python/actions/setup/setup-uv-python@main
+      - uses: javidahmed64592/actions-template-python/actions/setup/install-python-dev@main
+      - uses: javidahmed64592/actions-template-python/actions/ci/python-code-check@main
+
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/runner-to-root
+      - uses: javidahmed64592/actions-template-python/actions/setup/setup-uv-python@main
+      - uses: javidahmed64592/actions-template-python/actions/setup/install-python-dev@main
+      - uses: javidahmed64592/actions-template-python/actions/ci/python-tests@main
+
+  python-security-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/runner-to-root
+      - uses: javidahmed64592/actions-template-python/actions/setup/setup-uv-python@main
+      - uses: javidahmed64592/actions-template-python/actions/setup/install-python-dev@main
+      - uses: javidahmed64592/actions-template-python/actions/ci/python-security-check@main
+
+  build-wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/runner-to-root
+      - uses: javidahmed64592/actions-template-python/actions/setup/setup-uv-python@main
+      - uses: javidahmed64592/actions-template-python/actions/setup/install-python-core@main
+      - uses: javidahmed64592/actions-template-python/actions/build/build-wheel@main
+
+  verify-structure:
+    runs-on: ubuntu-latest
+    needs: build-wheel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/runner-to-root
+      - uses: javidahmed64592/actions-template-python/actions/setup/setup-uv-python@main
+        with:
+          create-venv: true
+      - uses: javidahmed64592/actions-template-python/actions/build/verify-structure@main
+        with:
+          frontend-dir-exists: false

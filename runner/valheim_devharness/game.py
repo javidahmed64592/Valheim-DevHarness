@@ -6,15 +6,19 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from devharness import session as sessions
-from devharness.client import Client
-from devharness.controls import Controls
-from devharness.places import HarnessError, Places
+from valheim_devharness import session as sessions
+from valheim_devharness.client import Client
+from valheim_devharness.controls import Controls
+from valheim_devharness.places import HarnessError, Places
 
 Thing = dict[str, Any]
 
 # BepInEx writes `[Error  :BepInEx] text`; what follows on the next lines belongs to it.
 LOG_LINE = re.compile(r"^\[(?P<level>\w+) *: *(?P<source>[^\]]*)\] (?P<text>.*)$")
+
+
+# Closer than this in metres, there's no telling which side something is on.
+SAME_SPOT = 0.01
 
 
 class CheckFailed(AssertionError):  # noqa: N818 - it reads as what it says in a script's output
@@ -44,7 +48,7 @@ class Game:
 
     # Reading the game
 
-    def send(self, command: str, **args: Any) -> Any:
+    def send(self, command: str, **args: Any) -> Any:  # noqa: ANN401
         """Run one of the mod's commands."""
         return self._client.send(command, **args)
 
@@ -95,19 +99,21 @@ class Game:
         """Run a line in the game's console, with cheats on, and return what it printed."""
         return list(self.send("console", line=line))
 
-    def cheat(self, name: str, on: bool) -> None:
+    def cheat(self, name: str, on: bool) -> None:  # noqa: FBT001
         """Turn a console command that toggles, such as `god` or `ghost`, on or off."""
         for _ in range(2):
             answer = " ".join(self.console(name)).lower()
             if answer.endswith(str(on).lower()):
                 return
-        raise HarnessError(f"The console command {name} doesn't turn {'on' if on else 'off'}: it answers {answer!r}.")
+        msg = f"The console command {name} doesn't turn {'on' if on else 'off'}: it answers {answer!r}."
+        raise HarnessError(msg)
 
     def spawn(
         self,
         prefab: str,
         distance: float = 2,
         level: int = 1,
+        *,
         tamed: bool = False,
         position: list[float] | None = None,
     ) -> Thing:
@@ -120,11 +126,11 @@ class Game:
         """Take a thing out of the world, without killing it."""
         self.send("remove", id=thing["id"])
 
-    def give(self, item: str, count: int = 1, quality: int = 1, equip: bool = False) -> dict[str, Any]:
+    def give(self, item: str, count: int = 1, quality: int = 1, *, equip: bool = False) -> dict[str, Any]:
         """Put an item in the inventory, and equip it if asked."""
         return dict(self.send("give", item=item, count=count, quality=quality, equip=equip))
 
-    def save_on(self, thing: Thing, name: str, kind: str, value: Any) -> None:
+    def save_on(self, thing: Thing, name: str, kind: str, value: Any) -> None:  # noqa: ANN401
         """Change a value saved on a thing."""
         self.send("write", id=thing["id"], name=name, kind=kind, value=value)
 
@@ -134,7 +140,7 @@ class Game:
         """Press a key such as `H` or `Alt+H`, for a while if given."""
         self.controls.press(keys, seconds)
 
-    def move(self, position: list[float], ground: bool = True) -> None:
+    def move(self, position: list[float], *, ground: bool = True) -> None:
         """Put the character somewhere near, on the ground."""
         self.send("move", position=position, ground=ground)
 
@@ -161,7 +167,6 @@ class Game:
 
     def click_on(self, text: str, timeout: float = 5) -> None:
         """Click a button or field by its text, or by the end of its path."""
-
         last = None
 
         def find() -> dict[str, Any] | None:
@@ -179,7 +184,7 @@ class Game:
 
     # Checking
 
-    def wait_until(self, ready: Callable[[], Any], what: str, timeout: float = 10) -> Any:
+    def wait_until(self, ready: Callable[[], Any], what: str, timeout: float = 10) -> Any:  # noqa: ANN401
         """Ask again and again until the answer is true, and return it."""
         deadline = time.monotonic() + timeout
         while True:
@@ -187,7 +192,8 @@ class Game:
             if answer:
                 return answer
             if time.monotonic() > deadline:
-                raise CheckFailed(f"Waited {timeout:g} s for {what}.")
+                msg = f"Waited {timeout:g} s for {what}."
+                raise CheckFailed(msg)
             time.sleep(0.05)
 
     def wait_for_message(self, text: str, since: int, timeout: float = 5) -> str:
@@ -199,7 +205,7 @@ class Game:
 
         return str(self.wait_until(find, f"a message with {text!r}", timeout))
 
-    def expect(self, true: Any, what: str) -> None:
+    def expect(self, true: Any, what: str) -> None:  # noqa: ANN401
         """Fail the check unless something is true. `what` says what should have been."""
         if not true:
             raise CheckFailed(what)
@@ -214,7 +220,7 @@ def beside(here: list[float], there: list[float], distance: float) -> list[float
     """Return the spot at a distance from `there`, on the side of `here`."""
     east, north = here[0] - there[0], here[2] - there[2]
     length = (east**2 + north**2) ** 0.5
-    if length < 0.01:
+    if length < SAME_SPOT:
         east, north, length = 0, -1, 1
     return [there[0] + east / length * distance, there[1], there[2] + north / length * distance]
 
@@ -227,6 +233,7 @@ def connect(places: Places) -> tuple[Game, Client]:
     """Return the running session to play, and its connection to close afterwards."""
     session = sessions.current(places)
     if session is None:
-        raise HarnessError("No session is running. Start one with `devharness start`.")
+        msg = "No session is running. Start one with `devharness start`."
+        raise HarnessError(msg)
     client = session.client()
     return Game(places, session, client), client

@@ -48,7 +48,8 @@ def find_places(profile: str = "Default", env: dict[str, str] | None = None) -> 
 
     game = Path(env["DEVHARNESS_GAME_DIR"]) if env.get("DEVHARNESS_GAME_DIR") else steam_game_dir(data / "Steam")
     if game is None or not (game / "valheim.x86_64").is_file():
-        raise HarnessError("Valheim wasn't found. Set DEVHARNESS_GAME_DIR to the folder with valheim.x86_64.")
+        msg = "Valheim wasn't found. Set DEVHARNESS_GAME_DIR to the folder with valheim.x86_64."
+        raise HarnessError(msg)
 
     profile_dir = Path(
         env.get("DEVHARNESS_PROFILE_DIR") or config / "r2modmanPlus-local" / "Valheim" / "profiles" / profile

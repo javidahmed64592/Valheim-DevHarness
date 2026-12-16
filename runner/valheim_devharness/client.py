@@ -4,7 +4,7 @@ import json
 import socket
 from typing import Any
 
-from devharness.places import HarnessError
+from valheim_devharness.places import HarnessError
 
 
 class CommandError(HarnessError):
@@ -34,14 +34,15 @@ class Client:
         self._lines.close()
         self._socket.close()
 
-    def send(self, command: str, **args: Any) -> Any:
+    def send(self, command: str, **args: Any) -> Any:  # noqa: ANN401
         """Run a command in the game and return its result."""
         self._id += 1
         request = {"id": self._id, "token": self._token, "command": command, "args": args}
         self._socket.sendall(json.dumps(request).encode() + b"\n")
         line = self._lines.readline()
         if not line:
-            raise ConnectionError("The game closed the connection.")
+            msg = "The game closed the connection."
+            raise ConnectionError(msg)
         answer = json.loads(line)
         if not answer["ok"]:
             raise CommandError(answer["error"])

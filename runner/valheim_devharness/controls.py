@@ -1,12 +1,13 @@
 """Sends real key presses and mouse movements to the hidden display, so mods see what they'd see from a player."""
 
 import os
+import shutil
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
-from devharness.places import HarnessError
+from valheim_devharness.places import HarnessError
 
 # Long enough for the game to see it, even when a frame takes a while.
 TAP_SECONDS = 0.1
@@ -34,7 +35,8 @@ def split_keys(keys: str) -> list[str]:
     """Read a key with the ones held along with it, such as `Alt+H`, into the names xdotool knows."""
     names = [name.strip() for name in keys.split("+")]
     if not all(names):
-        raise HarnessError(f"{keys!r} isn't a key like H, F5 or Alt+H.")
+        msg = f"{keys!r} isn't a key like H, F5 or Alt+H."
+        raise HarnessError(msg)
     # A capital letter would make xdotool hold Shift.
     return [KEYS.get(name.lower(), name.lower() if len(name) == 1 else name) for name in names]
 
@@ -60,7 +62,8 @@ def _keysym(letter: str) -> str:
 def split_button(button: str) -> str:
     """Return the number of a mouse button."""
     if button not in BUTTONS:
-        raise HarnessError(f"{button!r} isn't a mouse button: use {', '.join(BUTTONS)}.")
+        msg = f"{button!r} isn't a mouse button: use {', '.join(BUTTONS)}."
+        raise HarnessError(msg)
     return BUTTONS[button]
 
 
@@ -77,7 +80,7 @@ class Controls:
             time.sleep(seconds)
 
     @contextmanager
-    def held(self, keys: str) -> Iterator[None]:
+    def held(self, keys: str) -> Generator[None]:
         """Keep keys pressed during a `with` block."""
         names = split_keys(keys)
         pressed: list[str] = []
@@ -118,7 +121,9 @@ class Controls:
 
     def _xdotool(self, *args: str) -> None:
         environment = {**os.environ, "DISPLAY": self._display}
-        done = subprocess.run(["xdotool", *args], env=environment, capture_output=True, text=True)
+        command = [shutil.which("xdotool") or "xdotool", *args]
+        done = subprocess.run(command, env=environment, capture_output=True, text=True, check=False)  # noqa: S603  # nosec B603 - fixed tool, no shell
         # It answers an unknown key with a message and a 0.
         if done.returncode != 0 or done.stderr.strip():
-            raise HarnessError(f"xdotool {' '.join(args)}: {done.stderr.strip() or done.returncode}")
+            msg = f"xdotool {' '.join(args)}: {done.stderr.strip() or done.returncode}"
+            raise HarnessError(msg)

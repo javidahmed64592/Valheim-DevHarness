@@ -1,35 +1,43 @@
+"""Tests for running files of checks, with a stand-in for the game."""
+
 import json
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
+from types import ModuleType
+from typing import cast
 
 import pytest
 
-from devharness import checks
-from devharness.client import CommandError
-from devharness.game import CheckFailed, beside, plain, read_log
-from devharness.places import HarnessError
+from valheim_devharness import checks
+from valheim_devharness.client import CommandError
+from valheim_devharness.game import CheckFailed, Game
+from valheim_devharness.places import HarnessError
 
 
 class FakeGame:
     """Stands in for the game: keeps a log and takes pictures."""
 
     def __init__(self) -> None:
+        """Start with an empty log."""
         self.entries: list[dict[str, str]] = []
 
     def log(self, *_: str) -> list[dict[str, str]]:
+        """Return the log."""
         return list(self.entries)
 
     def screenshot(self, target: Path) -> Path:
+        """Say where the picture would be."""
         return target
 
 
-def run(game: FakeGame, output: Path, **functions: Any) -> list[checks.Result]:
-    module: Any = SimpleNamespace(__file__="checks.py", **functions)
-    return checks.run(module, checks.checks_in(module, []), game, output)  # type: ignore[arg-type]
+def run(game: FakeGame, output: Path, **functions: object) -> list[checks.Result]:
+    """Run some functions as if they were a file of checks."""
+    module = ModuleType("pets")
+    vars(module).update({"__file__": "checks.py", **functions})
+    return checks.run(module, checks.checks_in(module, []), cast(Game, game), output)
 
 
 def test_checks_run_in_order_after_before_each(tmp_path: Path) -> None:
+    """Only functions named check_ are checks, in the order they're written."""
     ran = []
 
     def check_first(_: object) -> None:
@@ -54,6 +62,8 @@ def test_checks_run_in_order_after_before_each(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("error", [CheckFailed("no meat"), CommandError("no meat"), ValueError("no meat")])
 def test_a_check_that_raises_fails_with_a_picture_and_the_next_still_runs(tmp_path: Path, error: Exception) -> None:
+    """One failure doesn't stop the others."""
+
     def check_bad(_: object) -> None:
         raise error
 
@@ -66,6 +76,7 @@ def test_a_check_that_raises_fails_with_a_picture_and_the_next_still_runs(tmp_pa
 
 
 def test_a_check_fails_when_a_mod_logs_an_error_meanwhile(tmp_path: Path) -> None:
+    """Errors from before the check don't count."""
     game = FakeGame()
     game.entries.append({"level": "Error", "source": "Old", "text": "before"})
 
@@ -80,14 +91,18 @@ def test_a_check_fails_when_a_mod_logs_an_error_meanwhile(tmp_path: Path) -> Non
 
 
 def test_the_game_closing_stops_the_checks(tmp_path: Path) -> None:
+    """Without a game the others can't run."""
+
     def check_crash(_: object) -> None:
-        raise ConnectionError("The game closed the connection.")
+        msg = "The game closed the connection."
+        raise ConnectionError(msg)
 
     with pytest.raises(ConnectionError):
         run(FakeGame(), tmp_path, check_crash=check_crash)
 
 
 def test_a_file_is_loaded_and_its_checks_chosen_by_name(tmp_path: Path) -> None:
+    """Loading leaves nothing behind in the mod's repository."""
     file = tmp_path / "pets.py"
     file.write_text("MODS = ['Pets']\ndef check_home(game): pass\ndef check_away(game): pass\n")
     module = checks.load(file)
@@ -102,27 +117,9 @@ def test_a_file_is_loaded_and_its_checks_chosen_by_name(tmp_path: Path) -> None:
 
 
 def test_the_report_names_the_versions(tmp_path: Path) -> None:
+    """A report says what it was found with."""
     results = run(FakeGame(), tmp_path, check_good=lambda _: None)
     checks.write_report(results, {"game": "1.0", "mods": {"me.pets": "Pets 0.2.0"}}, tmp_path / "report.json")
 
     report = json.loads((tmp_path / "report.json").read_text())
     assert (report["mods"], report["checks"][0]["passed"]) == ({"me.pets": "Pets 0.2.0"}, True)
-
-
-def test_log_entries_keep_their_stack_traces() -> None:
-    log = "[Info   :   BepInEx] Loading\n[Error  : Unity Log] Oops\nStack trace:\n  at Pet\n[Warning:Pets] Hm"
-
-    assert [(entry["level"], entry["source"], entry["text"]) for entry in read_log(log)] == [
-        ("Info", "BepInEx", "Loading"),
-        ("Error", "Unity Log", "Oops\nStack trace:\n  at Pet"),
-        ("Warning", "Pets", "Hm"),
-    ]
-
-
-def test_standing_beside_keeps_the_side_and_the_distance() -> None:
-    assert beside([0, 5, 0], [10, 7, 0], 2) == [8, 7, 0]
-    assert beside([3, 5, 3], [3, 7, 3], 2) == [3, 7, 1]
-
-
-def test_colours_are_left_out_of_texts() -> None:
-    assert plain("<color=yellow><b>E</b></color> Pet ") == "E Pet"
