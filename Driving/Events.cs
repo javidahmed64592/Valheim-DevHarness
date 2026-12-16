@@ -34,7 +34,7 @@ internal static class Events
     /// <summary>The events after a number.</summary>
     public static JArray Since(int number)
     {
-        return new JArray(Kept.Where(happened => (int)happened["number"] > number).ToArray<object>());
+        return [.. Kept.Where(happened => (int)happened["number"] > number)];
     }
 }
 

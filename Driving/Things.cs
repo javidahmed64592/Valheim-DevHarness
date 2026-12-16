@@ -30,15 +30,14 @@ internal static class Things
     public static JArray Find(string prefab, float radius, int limit)
     {
         Vector3 center = TestCharacter.Player.transform.position;
-        return new JArray(ZNetScene.instance.m_instances.Values
+        return [.. ZNetScene.instance.m_instances.Values
             .Where(view => view != null && view.IsValid() && view.gameObject != TestCharacter.Player.gameObject
                 && (prefab == null || string.Equals(Utils.GetPrefabName(view.gameObject), prefab, StringComparison.OrdinalIgnoreCase)))
             .Select(view => (View: view, Distance: Vector3.Distance(center, view.transform.position)))
             .Where(found => found.Distance <= radius)
             .OrderBy(found => found.Distance)
             .Take(limit)
-            .Select(found => Describe(found.View))
-            .ToArray<object>());
+            .Select(found => Describe(found.View))];
     }
 
     public static JObject Describe(ZNetView view)

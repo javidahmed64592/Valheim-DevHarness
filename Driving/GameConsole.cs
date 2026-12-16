@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 
 using DevHarness.Remote;
 
@@ -33,7 +32,7 @@ internal static class GameConsole
         try
         {
             console.TryRunCommand(line);
-            return new JArray(console.m_chatBuffer.ToArray<object>());
+            return [.. console.m_chatBuffer];
         }
         finally
         {
