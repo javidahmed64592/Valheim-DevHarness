@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Unit tests for the mod's own logic. They run against the built mod and the real game, Unity, BepInEx and Jotunn
+  <!-- Unit tests for the mod's own logic. They run against the built mod and the real game, Unity and BepInEx
        DLLs, but without the game: maths, colours, config entries and plain game classes work, while anything that calls
        into the engine (GameObjects, Quaternion.Euler, ZDO, Time) throws "ECall methods must be packaged into a system
        module". Directory.Build.props keeps this folder out of the mod's build and shows the mod's internals to it. -->
@@ -40,16 +40,8 @@
                Exclude="$(ManagedDir)/System*.dll;$(ManagedDir)/Microsoft.*.dll;$(ManagedDir)/Mono.*.dll;$(ManagedDir)/mscorlib.dll;$(ManagedDir)/netstandard.dll" />
     <Reference Include="$(BepInExCoreDir)/0Harmony.dll;$(BepInExCoreDir)/BepInEx.dll" />
     <Reference Include="$(BepInExCoreDir)/Mono.Cecil*.dll;$(BepInExCoreDir)/MonoMod*.dll" />
-    <Reference Include="$(BepInExPluginsDir)/ValheimModding-Jotunn/Jotunn.dll" />
   </ItemGroup>
 
-  <!-- In CI the mod's NuGet packages bring them in, apart from Jotunn's, whose DLL NuGet doesn't offer to a .NET
-       project. The mod's build has copied it next to the mod. -->
-  <Target Name="ReferenceJotunn" Condition="'$(GITHUB_ACTIONS)' == 'true'"
-          AfterTargets="ResolveProjectReferences" BeforeTargets="ResolveAssemblyReferences">
-    <ItemGroup>
-      <Reference Include="$(MSBuildProjectDirectory)/../bin/$(Configuration)/Jotunn.dll" />
-    </ItemGroup>
-  </Target>
+  <!-- In CI the mod's NuGet package brings them in. -->
 
 </Project>
