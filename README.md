@@ -60,7 +60,7 @@ Keys and clicks go to the hidden display only, so mods see a real keyboard and m
 
 ### Checks
 
-A file of checks is Python. Every function called `check_...` gets a [`Game`](https://github.com/javidahmed64592/Valheim-DevHarness/blob/main/runner/devharness/game.py) to play:
+A file of checks is Python. Every function called `check_...` gets a [`Game`](https://github.com/javidahmed64592/Valheim-DevHarness/blob/main/runner/valheim_devharness/game.py) to play:
 
 ```python
 MODS = ["BondedCompanion"]

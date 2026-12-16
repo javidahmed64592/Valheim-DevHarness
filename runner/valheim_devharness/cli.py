@@ -7,12 +7,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from devharness import checks
-from devharness import session as sessions
-from devharness.controls import Controls
-from devharness.game import connect
-from devharness.places import HarnessError, Places, find_places
-from devharness.profile import Settings, merge_settings, parse_setting
+from valheim_devharness import checks
+from valheim_devharness import session as sessions
+from valheim_devharness.controls import Controls
+from valheim_devharness.game import connect
+from valheim_devharness.places import HarnessError, Places, find_places
+from valheim_devharness.profile import Settings, merge_settings, parse_setting
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -74,7 +74,8 @@ def parse_size(text: str) -> tuple[int, int]:
     """Read a size such as `1280x720`."""
     width, _, height = text.partition("x")
     if not (width.isdigit() and height.isdigit()):
-        raise HarnessError(f"{text} isn't a size like 1280x720.")
+        msg = f"{text} isn't a size like 1280x720."
+        raise HarnessError(msg)
     return int(width), int(height)
 
 
@@ -83,20 +84,25 @@ def parse_args(text: str) -> dict[str, Any]:
     try:
         args = json.loads(text)
     except ValueError as error:
-        raise HarnessError(f"{text} isn't JSON: {error}") from error
+        msg = f"{text} isn't JSON: {error}"
+        raise HarnessError(msg) from error
     if not isinstance(args, dict):
-        raise HarnessError(f"{text} isn't a JSON object.")
+        msg = f"{text} isn't a JSON object."
+        raise HarnessError(msg)
     return args
 
 
 def _start(
-    options: argparse.Namespace, places: Places, mods: list[str], world: str, character: str, settings: Settings
+    options: argparse.Namespace, places: Places, mods: list[str], world: str, *, character: str, settings: Settings
 ) -> dict[str, Any]:
     if not options.harness_dll.is_file():
-        raise HarnessError(f"{options.harness_dll} doesn't exist. Build it with `dotnet build -c Release`.")
+        msg = f"{options.harness_dll} doesn't exist. Build it with `dotnet build -c Release`."
+        raise HarnessError(msg)
     began = time.monotonic()
     size = parse_size(options.size)
-    _, status = sessions.start(places, options.harness_dll, mods, world, character, size, options.timeout, settings)
+    _, status = sessions.start(
+        places, options.harness_dll, mods, world, character, size=size, timeout=options.timeout, settings=settings
+    )
     print(f"Playing after {time.monotonic() - began:.0f} s.", flush=True)
     return status
 
@@ -110,9 +116,10 @@ def _check(options: argparse.Namespace, places: Places) -> None:
     session = sessions.current(places)
     started = session is None
     if session is None:
-        _start(options, places, mods, getattr(module, "WORLD", "DevHarness"), "Harness", settings)
+        _start(options, places, mods, getattr(module, "WORLD", "DevHarness"), character="Harness", settings=settings)
     elif not set(mods) <= set(session.mods) or settings != session.settings:
-        raise HarnessError("The running session has other mods or settings than these checks need. Stop it first.")
+        msg = "The running session has other mods or settings than these checks need. Stop it first."
+        raise HarnessError(msg)
     try:
         game, client = connect(places)
         with client:
@@ -137,7 +144,12 @@ def run(options: argparse.Namespace, places: Places) -> None:
         return
     if options.action == "start":
         settings = merge_settings(*map(parse_setting, options.settings))
-        print(json.dumps(_start(options, places, options.mods, options.world, options.character, settings), indent=2))
+        print(
+            json.dumps(
+                _start(options, places, options.mods, options.world, character=options.character, settings=settings),
+                indent=2,
+            )
+        )
         return
     if options.action == "check":
         _check(options, places)
@@ -145,7 +157,8 @@ def run(options: argparse.Namespace, places: Places) -> None:
 
     session = sessions.current(places)
     if session is None:
-        raise HarnessError("No session is running. Start one with `devharness start`.")
+        msg = "No session is running. Start one with `devharness start`."
+        raise HarnessError(msg)
     if options.action == "status":
         with session.client() as client:
             print(json.dumps(client.send("status"), indent=2))

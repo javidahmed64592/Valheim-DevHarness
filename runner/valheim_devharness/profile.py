@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from devharness.places import HarnessError
+from valheim_devharness.places import HarnessError
 
 BEPINEX = "BepInExPack_Valheim"
 HARNESS = "DevHarness"
@@ -44,7 +44,8 @@ def select_mods(plugins: Path, wanted: Iterable[str]) -> list[Path]:
             continue
         if key not in available:
             reason = f", which {needed_by} needs," if needed_by else ""
-            raise HarnessError(f"{name}{reason} isn't in {plugins}.")
+            msg = f"{name}{reason} isn't in {plugins}."
+            raise HarnessError(msg)
         selected[key] = available[key]
         queue.extend((dependency, name) for dependency in dependencies(available[key]))
     return list(selected.values())
@@ -69,7 +70,8 @@ def parse_setting(text: str) -> Settings:
     """Read a setting such as `author.mod:Section:Name=Value`."""
     match = re.fullmatch(r"([^:]+):([^:]+):([^=]+)=(.*)", text)
     if match is None:
-        raise HarnessError(f"{text!r} isn't a setting like author.mod:Section:Name=Value.")
+        msg = f"{text!r} isn't a setting like author.mod:Section:Name=Value."
+        raise HarnessError(msg)
     guid, section, name, value = match.groups()
     return {guid: {section: {name.strip(): value.strip()}}}
 
@@ -88,14 +90,15 @@ def write_settings(config: Path, settings: Settings) -> None:
     """Write the mods' config files with just these settings. BepInEx fills in the others when the mod loads."""
     for guid, sections in settings.items():
         if "/" in guid:
-            raise HarnessError(f"{guid!r} isn't a mod's GUID.")
+            msg = f"{guid!r} isn't a mod's GUID."
+            raise HarnessError(msg)
         lines = []
         for section, values in sections.items():
             lines += [f"[{section}]", *(f"{name} = {_setting_text(value)}" for name, value in values.items()), ""]
         (config / f"{guid}.cfg").write_text("\n".join(lines), encoding="utf-8")
 
 
-def _setting_text(value: Any) -> str:
+def _setting_text(value: Any) -> str:  # noqa: ANN401
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 

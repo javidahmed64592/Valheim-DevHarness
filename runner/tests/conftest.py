@@ -1,0 +1,111 @@
+"""Stand-ins for the game, for tests that talk to it or start it."""
+
+import json
+import socket
+import sys
+import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from valheim_devharness import session as sessions
+from valheim_devharness.places import Places
+
+Answer = Callable[[dict], dict | None]
+Serve = Callable[[Answer], int]
+
+PYTHON = Path(sys.executable).resolve()
+
+FAKE_GAMESCOPE = """#!/bin/bash
+while [ "$1" != -- ]; do shift; done
+shift
+DISPLAY=:9 GAMESCOPE_WAYLAND_DISPLAY=gamescope-9 "$@"
+"""
+
+# Answers like the mod does. The session's world says what goes wrong.
+FAKE_GAME = """#!{python}
+import json, os, socket, sys, time
+world = os.environ["DEVHARNESS_WORLD"]
+if world == "Crash":
+    time.sleep(0.5)
+    sys.exit(1)
+server = socket.create_server(("127.0.0.1", int(os.environ["DEVHARNESS_PORT"])))
+asked = 0
+while True:
+    connection, _ = server.accept()
+    with connection, connection.makefile("rw", encoding="utf-8", newline="\\n") as lines:
+        for line in lines:
+            request = json.loads(line)
+            assert request["token"] == os.environ["DEVHARNESS_TOKEN"]
+            phase = {{"Broken": "failed", "Slow": "loading"}}.get(world, "playing" if asked else "loading")
+            asked += 1
+            result = {{"phase": phase, "problem": "The world is broken.", "world": world, "game": "1.0", "mods": {{}}}}
+            stubborn = request["command"] == "quit" and world == "Stubborn"
+            if request["command"] not in ("status", "quit"):
+                result = request["args"].get("line", "").split() or request["args"]
+            answer = {{"id": request["id"], "ok": not stubborn, "result": result, "error": "Not now."}}
+            lines.write(json.dumps(answer) + "\\n")
+            lines.flush()
+            if request["command"] == "quit" and not stubborn:
+                os._exit(0)
+"""
+
+
+def write_program(path: Path, text: str) -> None:
+    """Write a script that can be run."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o700)
+
+
+@pytest.fixture
+def serve() -> Iterator[Serve]:
+    """Stand in for the game: answer each line with what the test's function returns, or hang up on None."""
+    listeners = []
+
+    def start(answer: Answer) -> int:
+        listener = socket.create_server(("127.0.0.1", 0))
+        listeners.append(listener)
+
+        def talk() -> None:
+            connection, _ = listener.accept()
+            with connection, connection.makefile("rw", encoding="utf-8", newline="\n") as lines:
+                for line in lines:
+                    reply = answer(json.loads(line))
+                    if reply is None:
+                        return
+                    lines.write(json.dumps(reply) + "\n")
+                    lines.flush()
+
+        threading.Thread(target=talk, daemon=True).start()
+        return int(listener.getsockname()[1])
+
+    yield start
+    for listener in listeners:
+        listener.close()
+
+
+@pytest.fixture
+def computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Places]:
+    """Lay out a computer with a game, a profile with one mod, and stand-ins for the programs a session runs."""
+    places = Places(tmp_path / "game", tmp_path / "profile", tmp_path / "worlds", tmp_path / "home")
+    write_program(places.game / "valheim.x86_64", FAKE_GAME.format(python=PYTHON))
+    for folder in (places.profile / "BepInEx/core", places.profile / "BepInEx/plugins/Me-Pets", places.worlds):
+        folder.mkdir(parents=True)
+    (places.profile / "BepInEx/core/BepInEx.Preloader.dll").touch()
+    (tmp_path / "DevHarness.dll").touch()
+
+    programs = tmp_path / "programs"
+    write_program(programs / "gamescope", FAKE_GAMESCOPE)
+    write_program(programs / "gamescopectl", '#!/bin/bash\n[ -n "$NO_PICTURE" ] || echo picture > "$2"\n')
+    write_program(programs / "xdotool", "#!/bin/bash\n")
+    monkeypatch.setenv("PATH", f"{programs}:/usr/bin:/bin")
+
+    # The stand-in runs in Python, like these tests, so they can't be told apart by their program.
+    monkeypatch.setattr(sessions, "GAME_PROCESS", PYTHON.name)
+    monkeypatch.setattr(sessions, "running_games", list)
+    yield places
+    session = sessions.current(places)
+    if session is not None:
+        sessions.stop(places, session)

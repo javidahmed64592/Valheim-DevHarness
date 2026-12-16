@@ -11,15 +11,14 @@ import re
 import sys
 import time
 import traceback
-from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from types import ModuleType
+from types import FunctionType, ModuleType
 from typing import Any
 
-from devharness.client import CommandError
-from devharness.game import CheckFailed, Game
-from devharness.places import HarnessError
+from valheim_devharness.client import CommandError
+from valheim_devharness.game import CheckFailed, Game
+from valheim_devharness.places import HarnessError
 
 
 @dataclass
@@ -39,7 +38,8 @@ def load(file: Path) -> ModuleType:
     """Run a file of checks, which defines them."""
     spec = importlib.util.spec_from_file_location(file.stem, file)
     if not file.is_file() or spec is None or spec.loader is None:
-        raise HarnessError(f"{file} isn't a Python file.")
+        msg = f"{file} isn't a Python file."
+        raise HarnessError(msg)
     module = importlib.util.module_from_spec(spec)
     # Don't leave a __pycache__ folder in the mod's repo.
     before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
@@ -50,9 +50,11 @@ def load(file: Path) -> ModuleType:
     return module
 
 
-def checks_in(module: ModuleType, only: list[str]) -> list[Callable[[Game], Any]]:
+def checks_in(module: ModuleType, only: list[str]) -> list[FunctionType]:
     """Return a file's checks in the order they're written, or just those with one of some texts in their name."""
-    checks = [value for name, value in vars(module).items() if name.startswith("check_") and callable(value)]
+    checks = [
+        value for name, value in vars(module).items() if name.startswith("check_") and isinstance(value, FunctionType)
+    ]
     if only:
         checks = [check for check in checks if any(text in check.__name__ for text in only)]
     if not checks:
@@ -60,7 +62,7 @@ def checks_in(module: ModuleType, only: list[str]) -> list[Callable[[Game], Any]
     return checks
 
 
-def run(module: ModuleType, checks: list[Callable[[Game], Any]], game: Game, output: Path) -> list[Result]:
+def run(module: ModuleType, checks: list[FunctionType], game: Game, output: Path) -> list[Result]:
     """Run checks one after the other, printing how each went. A picture is saved when one fails."""
     results = []
     for check in checks:
@@ -70,7 +72,7 @@ def run(module: ModuleType, checks: list[Callable[[Game], Any]], game: Game, out
     return results
 
 
-def _run_one(module: ModuleType, check: Callable[[Game], Any], game: Game, output: Path) -> Result:
+def _run_one(module: ModuleType, check: FunctionType, game: Game, output: Path) -> Result:
     name = check.__name__.removeprefix("check_")
     title = (check.__doc__ or name.replace("_", " ")).strip().splitlines()[0]
     logged = len(game.log("Error", "Fatal"))

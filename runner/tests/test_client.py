@@ -1,43 +1,13 @@
-import json
-import socket
-import threading
-from collections.abc import Callable, Iterator
+"""Tests for talking to the mod in the game."""
 
 import pytest
+from conftest import Serve
 
-from devharness.client import Client, CommandError
-
-Game = Callable[[dict], dict | None]
-
-
-@pytest.fixture
-def serve() -> Iterator[Callable[[Game], int]]:
-    """Stand in for the game: answer each line with what the test's function returns, or hang up on None."""
-    listeners = []
-
-    def start(answer: Game) -> int:
-        listener = socket.create_server(("127.0.0.1", 0))
-        listeners.append(listener)
-
-        def talk() -> None:
-            connection, _ = listener.accept()
-            with connection, connection.makefile("rw", encoding="utf-8", newline="\n") as lines:
-                for line in lines:
-                    reply = answer(json.loads(line))
-                    if reply is None:
-                        return
-                    lines.write(json.dumps(reply) + "\n")
-                    lines.flush()
-
-        threading.Thread(target=talk, daemon=True).start()
-        return int(listener.getsockname()[1])
-
-    yield start
-    for listener in listeners:
-        listener.close()
+from valheim_devharness.client import Client, CommandError
 
 
-def test_sends_the_token_and_returns_the_result(serve: Callable[[Game], int]) -> None:
+def test_sends_the_token_and_returns_the_result(serve: Serve) -> None:
+    """Each command is numbered and carries the session's token."""
     port = serve(lambda request: {"id": request["id"], "ok": True, "result": request})
 
     with Client(port, "secret", timeout=5) as client:
@@ -47,13 +17,15 @@ def test_sends_the_token_and_returns_the_result(serve: Callable[[Game], int]) ->
     assert request == {"id": 2, "token": "secret", "command": "press", "args": {"key": "E"}}
 
 
-def test_a_refused_command_raises_the_reason(serve: Callable[[Game], int]) -> None:
+def test_a_refused_command_raises_the_reason(serve: Serve) -> None:
+    """The reason the mod gives is the error's text."""
     port = serve(lambda request: {"id": request["id"], "ok": False, "error": "There's no command x."})
 
     with Client(port, "secret", timeout=5) as client, pytest.raises(CommandError, match="no command x"):
         client.send("x")
 
 
-def test_a_game_that_closes_is_a_connection_error(serve: Callable[[Game], int]) -> None:
+def test_a_game_that_closes_is_a_connection_error(serve: Serve) -> None:
+    """A game that hangs up isn't taken for an answer."""
     with Client(serve(lambda _: None), "secret", timeout=5) as client, pytest.raises(ConnectionError):
         client.send("status")
