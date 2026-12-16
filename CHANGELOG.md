@@ -11,3 +11,4 @@ First release.
 - **Several players:** up to four hidden games in one world, on one computer and Steam account, with or without a dedicated server. Each can have its own mods, so a mod can be tested with players who don't have it.
 - **Pictures:** saves a screenshot of the hidden game.
 - **Kept apart from your own game:** separate mods, settings and saves, with Steam Cloud and achievements off and the sound muted.
+- **For Claude Code:** a skill that teaches it to test your mods with this.

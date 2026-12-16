@@ -2,9 +2,11 @@
 
 The `devharness` command: starts Valheim on a hidden display with the [DevHarness](https://github.com/javidahmed64592/Valheim-DevHarness) mod, plays it with real key presses, and reports which of your checks passed.
 
-How to use it is in the [repository's README](https://github.com/javidahmed64592/Valheim-DevHarness#using-it).
+How to install and use it is in the [guide](https://javidahmed64592.github.io/Valheim-DevHarness/).
 
 ## Development
+
+Build the mod with `dotnet build -c Release` in the repository, and install the runner from this folder with `uv tool install --editable .`. `devharness` then runs the code here, with the mod you built.
 
 Run these in this folder:
 
@@ -16,4 +18,4 @@ uv run ty check .
 uv run pytest
 ```
 
-`docs/` holds the Sphinx documentation, with the reference for everything a check can do.
+`docs/` holds the guide, and makes the reference from the docstrings.

@@ -201,13 +201,16 @@ def test_what_is_missing_is_named_before_anything_starts(computer: Places, monke
             patched.setattr(sessions.shutil, "which", lambda name, missing=program: None if name == missing else name)
             with pytest.raises(HarnessError, match=message):
                 start(computer)
-    with pytest.raises(HarnessError, match="no dedicated server with BepInEx"):
+    with pytest.raises(HarnessError, match="The dedicated server wasn't found"):
         start(replace(computer, server=None), server=True)
     with pytest.raises(HarnessError, match="need different names"):
         start(computer, players=["Harness", "harness"])
     for wrong in ({"players": ["Harness", "../up"]}, {"mods_of": {"Nobody": []}}):
         with pytest.raises(HarnessError, match="isn't one of the players"):
             start(computer, **wrong)
+    (computer.profile / sessions.LOADER).unlink()
+    with pytest.raises(HarnessError, match="Reinstall BepInEx in the profile"):
+        start(computer)
     (computer.profile / "BepInEx/core/BepInEx.Preloader.dll").unlink()
     with pytest.raises(HarnessError, match="no BepInEx in"):
         start(computer)

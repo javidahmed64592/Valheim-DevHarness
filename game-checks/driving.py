@@ -1,6 +1,6 @@
 """DevHarness itself: keys, mouse, windows and the world commands do in the game what they say.
 
-Run it in runner/ with `uv run devharness --profile Dev check ../game-checks/driving.py`.
+Run it with `devharness --profile Dev check driving.py`.
 """
 
 import time

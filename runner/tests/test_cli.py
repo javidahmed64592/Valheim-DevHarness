@@ -118,12 +118,25 @@ def test_one_players_game_is_picked_by_name(run: Run, dll: tuple[str, str]) -> N
     assert "takes no keys" in err
 
 
-def test_a_mod_that_is_not_built_is_an_error(run: Run) -> None:
-    """The error says how to build it."""
+def test_the_harness_comes_from_the_repository_or_the_profile(
+    run: Run, computer: Places, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The repository's build is used if there is one, and else the mod as a mod manager installed it."""
     code, _, err = run("start", "--harness-dll", "/nowhere/DevHarness.dll")
-
     assert code == 1
-    assert "dotnet build -c Release" in err
+    assert "/nowhere/DevHarness.dll doesn't exist" in err
+
+    build = computer.home.parent / "bin" / "DevHarness.dll"
+    monkeypatch.setattr(cli, "BUILD", build)
+    code, _, err = run("start")
+    assert code == 1
+    assert "Install it there with your mod manager" in err
+
+    installed = computer.profile / "BepInEx" / "plugins" / "Aestelwen-DevHarness" / "DevHarness.dll"
+    for dll in (installed, build):
+        dll.parent.mkdir()
+        dll.touch()
+        assert cli.find_harness(computer) == dll
 
 
 def test_checks_start_and_stop_their_own_session(run: Run, dll: tuple[str, str], tmp_path: Path) -> None:
