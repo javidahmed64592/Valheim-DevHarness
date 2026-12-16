@@ -5,13 +5,11 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from conftest import Serve
+from conftest import Serve, running
 
-from valheim_devharness import game as games
-from valheim_devharness.client import Client
-from valheim_devharness.game import CheckFailed, Game, beside, connect, plain, read_log
+from valheim_devharness.client import CommandError
+from valheim_devharness.game import CheckFailed, Game, beside, plain, read_log
 from valheim_devharness.places import HarnessError, Places
-from valheim_devharness.session import Session
 
 BOAR = {"id": "1:2", "prefab": "Boar", "name": "Boar", "position": [10, 0, 0], "distance": 10.0}
 
@@ -49,8 +47,8 @@ def world() -> World:
 @pytest.fixture
 def game(serve: Serve, world: World, computer: Places) -> Game:
     """Connect to the stand-in."""
-    session = Session(serve(world.answer), "token", 0, 0, ":9", "gamescope-9", str(computer.home))
-    return Game(computer, session, session.client())
+    session = running(serve(world.answer), folder=computer.home)
+    return Game(session, session.client())
 
 
 def answers(*several: object) -> Callable[[dict], object]:
@@ -182,25 +180,12 @@ def test_keys_and_pictures_go_to_the_session(game: Game, computer: Places) -> No
 
 def test_the_log_can_be_read_by_level(game: Game, computer: Places) -> None:
     """Without a level it's the whole log."""
-    log = computer.home / "session/BepInEx/LogOutput.log"
+    log = computer.home / "BepInEx/LogOutput.log"
     log.parent.mkdir(parents=True)
     log.write_text("[Info   :Pets] Hello\n[Error  :Pets] Oops\n")
 
     assert [entry["text"] for entry in game.log()] == ["Hello", "Oops"]
     assert [entry["text"] for entry in game.log("Error")] == ["Oops"]
-
-
-def test_connecting_needs_a_session(computer: Places, monkeypatch: pytest.MonkeyPatch, serve: Serve) -> None:
-    """Without one, the error says how to start it."""
-    with pytest.raises(HarnessError, match="devharness start"):
-        connect(computer)
-
-    session = Session(serve(World().answer), "token", 0, 0, ":9", "gamescope-9", str(computer.home))
-    monkeypatch.setattr(games.sessions, "current", lambda _: session)
-    game, client = connect(computer)
-    with client:
-        assert isinstance(client, Client)
-        assert game.now() == 7
 
 
 def test_log_entries_keep_their_stack_traces() -> None:
@@ -223,3 +208,21 @@ def test_standing_beside_keeps_the_side_and_the_distance() -> None:
 def test_colours_are_left_out_of_texts() -> None:
     """What's left is what a player reads."""
     assert plain("<color=yellow><b>E</b></color> Pet ") == "E Pet"
+
+
+def test_moving_waits_for_the_place_to_load(game: Game, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A place can count as not loaded for a moment, but not forever."""
+    refused = iter([True, True, False])
+
+    def send(command: str, **args: object) -> None:
+        world.asked.append((command, args))
+        if next(refused, True):
+            msg = "That's too far away to be loaded."
+            raise CommandError(msg)
+
+    monkeypatch.setattr(game, "send", send)
+    game.move([1, 2, 3])
+    assert len(world.args("move")) == 3
+
+    with pytest.raises(CommandError, match="too far away"):
+        game.move([1, 2, 3], timeout=0.2)

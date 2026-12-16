@@ -39,6 +39,18 @@ def test_environment_variables_win(tmp_path: Path) -> None:
     assert find_places("Dev", env).home == Path("/elsewhere")
 
 
+def test_the_dedicated_server_is_found_if_there_is_one(tmp_path: Path) -> None:
+    """It's a game of its own in Steam, and only some sessions need it."""
+    env = make_computer(tmp_path)
+    assert find_places("Dev", env).server is None
+
+    server = tmp_path / "games/steamapps/common/Valheim dedicated server"
+    server.mkdir()
+    (tmp_path / "games/steamapps/appmanifest_896660.acf").touch()
+    assert find_places("Dev", env).server == server
+    assert find_places("Dev", env | {"DEVHARNESS_SERVER_DIR": "/elsewhere"}).server == Path("/elsewhere")
+
+
 def test_says_when_the_game_is_missing(tmp_path: Path) -> None:
     """The error says what to set."""
     with pytest.raises(HarnessError, match="Valheim wasn't found"):

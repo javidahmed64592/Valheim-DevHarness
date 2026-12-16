@@ -3,6 +3,22 @@ using System.Globalization;
 
 namespace DevHarness.Session;
 
+/// <summary>How a session plays with the others on this computer.</summary>
+internal enum SessionRole
+{
+    /// <summary>In its own world, which nobody can join.</summary>
+    Alone = 0,
+
+    /// <summary>In its own world, which the others join.</summary>
+    Host = 1,
+
+    /// <summary>In the host's or server's world.</summary>
+    Guest = 2,
+
+    /// <summary>The dedicated server, without a character.</summary>
+    Server = 3,
+}
+
 /// <summary>What the runner asks for, passed in environment variables so it can't be left on by accident.</summary>
 internal sealed class SessionOptions
 {
@@ -11,6 +27,8 @@ internal sealed class SessionOptions
     public const string HomeVariable = "DEVHARNESS_HOME";
     public const string WorldVariable = "DEVHARNESS_WORLD";
     public const string CharacterVariable = "DEVHARNESS_CHARACTER";
+    public const string RoleVariable = "DEVHARNESS_ROLE";
+    public const string PlayPortVariable = "DEVHARNESS_PLAY_PORT";
 
     /// <summary>The port on this computer the plugin listens on.</summary>
     public int Port { get; private set; }
@@ -25,6 +43,11 @@ internal sealed class SessionOptions
 
     public string Character { get; private set; }
 
+    public SessionRole Role { get; private set; }
+
+    /// <summary>The port on this computer the sessions play together through. 0 when the session is alone.</summary>
+    public int PlayPort { get; private set; }
+
     /// <summary>
     /// Reads the options. Without a port this isn't a test session, which is no problem; with one, anything missing is.
     /// </summary>
@@ -38,7 +61,7 @@ internal sealed class SessionOptions
             return false;
         }
 
-        if (!int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out int number) || number is < 1 or > 65535)
+        if (!TryReadPort(port, out int number))
         {
             problem = $"{PortVariable} isn't a port: {port}.";
             return false;
@@ -53,6 +76,21 @@ internal sealed class SessionOptions
             }
         }
 
+        SessionRole role = SessionRole.Alone;
+        int playPort = 0;
+        string roleText = variable(RoleVariable);
+        if (!string.IsNullOrEmpty(roleText) && (!Enum.TryParse(roleText, ignoreCase: true, out role) || !Enum.IsDefined(typeof(SessionRole), role)))
+        {
+            problem = $"{RoleVariable} isn't a role: {roleText}.";
+            return false;
+        }
+
+        if (role != SessionRole.Alone && !TryReadPort(variable(PlayPortVariable), out playPort))
+        {
+            problem = $"{PlayPortVariable} isn't a port: {variable(PlayPortVariable)}.";
+            return false;
+        }
+
         options = new SessionOptions
         {
             Port = number,
@@ -60,7 +98,14 @@ internal sealed class SessionOptions
             Home = variable(HomeVariable),
             World = variable(WorldVariable),
             Character = variable(CharacterVariable),
+            Role = role,
+            PlayPort = playPort,
         };
         return true;
+    }
+
+    private static bool TryReadPort(string text, out int port)
+    {
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out port) && port is >= 1 and <= 65535;
     }
 }

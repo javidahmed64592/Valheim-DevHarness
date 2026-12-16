@@ -51,6 +51,13 @@ def select_mods(plugins: Path, wanted: Iterable[str]) -> list[Path]:
     return list(selected.values())
 
 
+def use_builds(plugins: Path, builds: Iterable[Path]) -> None:
+    """Replace the mods' DLLs with builds of the same name. A mod that isn't loaded is left out."""
+    for build in builds:
+        for dll in plugins.rglob(build.name):
+            shutil.copy2(build, dll)
+
+
 def build_bepinex(source: Path, target: Path, mods: Iterable[Path], harness_dll: Path) -> None:
     """Make a fresh BepInEx folder: the source's core, the chosen mods, the harness, and default settings."""
     if target.exists():

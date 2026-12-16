@@ -32,7 +32,6 @@ def run(computer: Places, capsys: pytest.CaptureFixture[str], monkeypatch: pytes
         return computer
 
     monkeypatch.setattr(cli, "find_places", find_places)
-    log = computer.home / "session/BepInEx/LogOutput.log"
 
     def command(*args: str) -> tuple[int, str, str]:
         monkeypatch.setattr("sys.argv", ["devharness", "--profile", "Dev", *args])
@@ -47,7 +46,8 @@ def run(computer: Places, capsys: pytest.CaptureFixture[str], monkeypatch: pytes
 
     def start(*args: object, **options: object) -> object:
         started = real_start(*args, **options)  # ty: ignore[invalid-argument-type]
-        log.write_text("[Info   :Pets] Hello\n")
+        for log in cli.sessions.log_files(computer).values():
+            log.write_text("[Info   :Pets] Hello\n")
         return started
 
     monkeypatch.setattr(cli.sessions, "start", start)
@@ -89,9 +89,9 @@ def test_a_session_from_start_to_stop(run: Run, dll: tuple[str, str], tmp_path: 
     """Each command finds the session the first one started."""
     code, out, _ = run("start", "Pets", "--world", "Meadow", *dll)
     assert code == 0
-    assert "Playing after" in out
+    assert "Harness playing after" in out
 
-    assert json.loads(run("status")[1])["world"] == "Meadow"
+    assert json.loads(run("status")[1])["Harness"]["world"] == "Meadow"
     assert json.loads(run("send", "find", '{"prefab": "Boar"}')[1]) == {"prefab": "Boar"}
     assert run("console", "spawn", "Boar")[1] == "spawn\nBoar\n"
     assert run("press", "Alt+H", "--seconds", "0")[0] == 0
@@ -102,6 +102,20 @@ def test_a_session_from_start_to_stop(run: Run, dll: tuple[str, str], tmp_path: 
     code, _, err = run("status")
     assert code == 1
     assert "No session is running" in err
+
+
+def test_one_players_game_is_picked_by_name(run: Run, dll: tuple[str, str]) -> None:
+    """Without a name it's the first player's. The server takes commands but no keys."""
+    assert run("start", "Pets", "--players", "2", "--server", *dll)[0] == 0
+
+    assert list(json.loads(run("status")[1])) == ["Server", "Harness", "Second"]
+    assert len(run("log")[1].splitlines()) == 3
+    assert json.loads(run("send", "status", "--player", "second")[1])["character"] == "Second"
+    assert json.loads(run("send", "status")[1])["character"] == "Harness"
+    assert run("console", "--player", "Server", "skiptime", "10")[0] == 0
+    code, _, err = run("press", "--player", "Server", "W")
+    assert code == 1
+    assert "takes no keys" in err
 
 
 def test_a_mod_that_is_not_built_is_an_error(run: Run) -> None:
@@ -136,9 +150,9 @@ def test_checks_use_a_session_that_fits(run: Run, dll: tuple[str, str], tmp_path
     assert run("check", str(file), "--only", "good", "--keep", *dll)[0] == 0
     code, out, _ = run("check", str(file), "--only", "good")
     assert code == 0
-    assert "Playing after" not in out
+    assert "playing after" not in out
 
     code, _, err = run("check", str(file), "--set", "me.pets:Bond:Max Level=3")
     assert code == 1
-    assert "other mods or settings" in err
+    assert "other players, mods, builds or settings" in err
     assert run("status")[0] == 0

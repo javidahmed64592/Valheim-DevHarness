@@ -23,7 +23,7 @@ shift
 DISPLAY=:9 GAMESCOPE_WAYLAND_DISPLAY=gamescope-9 "$@"
 """
 
-# Answers like the mod does. The session's world says what goes wrong.
+# Answers like the mod does, as a guest too. The session's world says what goes wrong.
 FAKE_GAME = """#!{python}
 import json, os, socket, sys, time
 world = os.environ["DEVHARNESS_WORLD"]
@@ -32,6 +32,7 @@ if world == "Crash":
     sys.exit(1)
 server = socket.create_server(("127.0.0.1", int(os.environ["DEVHARNESS_PORT"])))
 asked = 0
+joined = os.environ.get("DEVHARNESS_ROLE") != "guest"
 while True:
     connection, _ = server.accept()
     with connection, connection.makefile("rw", encoding="utf-8", newline="\\n") as lines:
@@ -39,8 +40,13 @@ while True:
             request = json.loads(line)
             assert request["token"] == os.environ["DEVHARNESS_TOKEN"]
             phase = {{"Broken": "failed", "Slow": "loading"}}.get(world, "playing" if asked else "loading")
+            if request["command"] == "join":
+                joined = True
+            if not joined:
+                phase = "waiting" if asked else "starting"
             asked += 1
-            result = {{"phase": phase, "problem": "The world is broken.", "world": world, "game": "1.0", "mods": {{}}}}
+            result = {{"phase": phase, "problem": "The world is broken.", "world": world, "game": "1.0", "mods": {{}},
+                      "character": os.environ["DEVHARNESS_CHARACTER"], "role": os.environ.get("DEVHARNESS_ROLE")}}
             stubborn = request["command"] == "quit" and world == "Stubborn"
             if request["command"] not in ("status", "quit"):
                 result = request["args"].get("line", "").split() or request["args"]
@@ -57,6 +63,11 @@ def write_program(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     path.chmod(0o700)
+
+
+def running(port: int = 1, pid: int = 0, folder: Path = Path("/nowhere"), name: str = "Harness") -> sessions.Running:
+    """Describe a game as a session does."""
+    return sessions.Running(name, port, "token", pid, pid, ":9", "gamescope-9", str(folder), [])
 
 
 @pytest.fixture
@@ -89,11 +100,15 @@ def serve() -> Iterator[Serve]:
 @pytest.fixture
 def computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Places]:
     """Lay out a computer with a game, a profile with one mod, and stand-ins for the programs a session runs."""
-    places = Places(tmp_path / "game", tmp_path / "profile", tmp_path / "worlds", tmp_path / "home")
+    server = tmp_path / "server"
+    places = Places(tmp_path / "game", tmp_path / "profile", tmp_path / "worlds", tmp_path / "home", server)
     write_program(places.game / "valheim.x86_64", FAKE_GAME.format(python=PYTHON))
+    write_program(server / "valheim_server.x86_64", FAKE_GAME.format(python=PYTHON))
+    (server / "doorstop_libs").mkdir()
     for folder in (places.profile / "BepInEx/core", places.profile / "BepInEx/plugins/Me-Pets", places.worlds):
         folder.mkdir(parents=True)
     (places.profile / "BepInEx/core/BepInEx.Preloader.dll").touch()
+    (places.profile / "BepInEx/plugins/Me-Pets/Pets.dll").write_text("released")
     (tmp_path / "DevHarness.dll").touch()
 
     programs = tmp_path / "programs"
@@ -104,6 +119,7 @@ def computer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Places
 
     # The stand-in runs in Python, like these tests, so they can't be told apart by their program.
     monkeypatch.setattr(sessions, "GAME_PROCESS", PYTHON.name)
+    monkeypatch.setattr(sessions, "SERVER_PROCESS", PYTHON.name)
     monkeypatch.setattr(sessions, "running_games", list)
     yield places
     session = sessions.current(places)

@@ -22,6 +22,7 @@ internal sealed class Commands(WorldStarter starter)
         {
             "status" => Status(),
             "quit" => Quit(),
+            "join" => Do(starter.Join),
             "console" => GameConsole.Run(args.Text("line")),
             "state" => TestCharacter.State(),
             "events" => Events.Since(args.Count("since", 0)),
@@ -57,6 +58,8 @@ internal sealed class Commands(WorldStarter starter)
             ["problem"] = starter.Problem,
             ["world"] = starter.World,
             ["character"] = starter.Character,
+            ["role"] = starter.Role.ToString().ToLowerInvariant(),
+            ["players"] = new JArray(LocalPlay.Players()),
             ["position"] = player != null ? new JArray(position.x, position.y, position.z) : null,
             ["game"] = Version.GetVersionString(),
             ["saves"] = Utils.GetSaveDataPath(FileHelpers.FileSource.Auto),

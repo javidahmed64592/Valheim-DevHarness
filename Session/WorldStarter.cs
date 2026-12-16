@@ -1,5 +1,7 @@
 using System;
 
+using DevHarness.Remote;
+
 using UnityEngine;
 
 namespace DevHarness.Session;
@@ -18,11 +20,14 @@ internal enum SessionPhase
 
     /// <summary>The world couldn't be started, see <see cref="WorldStarter.Problem"/>.</summary>
     Failed = 3,
+
+    /// <summary>A guest is in the main menu until the runner says the host's world is open.</summary>
+    Waiting = 4,
 }
 
 /// <summary>
 /// Goes from the main menu straight into the test world, as the menu's own buttons do, with a new character if there
-/// isn't one yet. The world isn't opened to other players.
+/// isn't one yet. A guest joins the host's world instead, and the dedicated server starts its world by itself.
 /// </summary>
 internal sealed class WorldStarter(SessionOptions options)
 {
@@ -41,14 +46,27 @@ internal sealed class WorldStarter(SessionOptions options)
 
     public string Character => options.Character;
 
+    public SessionRole Role => options.Role;
+
     public void Update()
     {
         switch (Phase)
         {
-            case SessionPhase.Starting when FejdStartup.instance != null && ++_menuFrames > MenuFrames:
-                StartWorld();
+            case SessionPhase.Starting when options.Role == SessionRole.Server:
+                Phase = SessionPhase.Loading;
                 break;
-            case SessionPhase.Loading when IsPlaying():
+            case SessionPhase.Starting when FejdStartup.instance != null && ++_menuFrames > MenuFrames:
+                if (options.Role == SessionRole.Guest)
+                {
+                    Phase = SessionPhase.Waiting;
+                }
+                else
+                {
+                    StartWorld();
+                }
+
+                break;
+            case SessionPhase.Loading when options.Role == SessionRole.Server ? LocalPlay.IsOpen : IsPlaying():
                 Phase = SessionPhase.Playing;
                 DevHarnessPlugin.Log.LogInfo("In the world.");
                 break;
@@ -57,6 +75,18 @@ internal sealed class WorldStarter(SessionOptions options)
                 Fail($"The game went back to the main menu: {ZNet.GetConnectionStatus()}.");
                 break;
         }
+    }
+
+    /// <summary>Joins the host's world.</summary>
+    /// <exception cref="CommandException">This session isn't a guest in the main menu.</exception>
+    public void Join()
+    {
+        if (Phase != SessionPhase.Waiting)
+        {
+            throw new CommandException("This session isn't waiting to join another.");
+        }
+
+        StartWorld();
     }
 
     private void StartWorld()
@@ -78,22 +108,31 @@ internal sealed class WorldStarter(SessionOptions options)
             }
 
             Game.SetProfile(character, FileHelpers.FileSource.Local);
-            World world = LoadOrCreate(options.World);
-            if (world.m_dataError != global::World.SaveDataError.None)
+            if (options.Role == SessionRole.Guest)
             {
-                Fail($"The world {options.World} couldn't be loaded: {world.m_dataError}.");
-                return;
+                ZNet.SetServer(server: false, openServer: false, publicServer: false, "", "", null);
+                ZNet.SetServerHost("127.0.0.1", options.PlayPort, OnlineBackendType.CustomSocket);
+            }
+            else
+            {
+                World world = LoadOrCreate(options.World);
+                if (world.m_dataError != global::World.SaveDataError.None)
+                {
+                    Fail($"The world {options.World} couldn't be loaded: {world.m_dataError}.");
+                    return;
+                }
+
+                ZNet.m_onlineBackend = OnlineBackendType.Steamworks;
+                ZNet.SetServer(server: true, openServer: options.Role == SessionRole.Host, publicServer: false, world.m_name, "", world);
+                ZNet.ResetServerHost();
             }
 
-            ZNet.m_onlineBackend = OnlineBackendType.Steamworks;
-            ZNet.SetServer(server: true, openServer: false, publicServer: false, world.m_name, "", world);
-            ZNet.ResetServerHost();
             FejdStartup menu = FejdStartup.instance;
             menu.m_startingWorld = true;
             menu.m_instantStart = true;
             menu.TransitionToMainScene();
             Phase = SessionPhase.Loading;
-            DevHarnessPlugin.Log.LogInfo($"Starting world {world.m_name}.");
+            DevHarnessPlugin.Log.LogInfo(options.Role == SessionRole.Guest ? "Joining the host." : $"Starting world {options.World}.");
         }
         catch (Exception e)
         {
@@ -102,7 +141,7 @@ internal sealed class WorldStarter(SessionOptions options)
     }
 
     /// <summary>As <see cref="World.GetCreateWorld"/>, but a new world always gets the same seed, so tests can be repeated.</summary>
-    private static World LoadOrCreate(string name)
+    public static World LoadOrCreate(string name)
     {
         if (SaveSystem.TryGetSaveByName(name, SaveDataType.World, out SaveWithBackups save) && !save.IsDeleted)
         {

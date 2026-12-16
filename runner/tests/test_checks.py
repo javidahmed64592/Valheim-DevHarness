@@ -11,6 +11,7 @@ from valheim_devharness import checks
 from valheim_devharness.client import CommandError
 from valheim_devharness.game import CheckFailed, Game
 from valheim_devharness.places import HarnessError
+from valheim_devharness.session import Plan
 
 
 class FakeGame:
@@ -24,6 +25,10 @@ class FakeGame:
         """Return the log."""
         return list(self.entries)
 
+    def fail(self) -> None:
+        """Log an error."""
+        self.entries.append({"level": "Error", "source": "Pets", "text": "lost a leg"})
+
     def screenshot(self, target: Path) -> Path:
         """Say where the picture would be."""
         return target
@@ -33,7 +38,7 @@ def run(game: FakeGame, output: Path, **functions: object) -> list[checks.Result
     """Run some functions as if they were a file of checks."""
     module = ModuleType("pets")
     vars(module).update({"__file__": "checks.py", **functions})
-    return checks.run(module, checks.checks_in(module, []), cast(Game, game), output)
+    return checks.run(module, checks.checks_in(module, []), {"Harness": cast(Game, game)}, output)
 
 
 def test_checks_run_in_order_after_before_each(tmp_path: Path) -> None:
@@ -71,7 +76,7 @@ def test_a_check_that_raises_fails_with_a_picture_and_the_next_still_runs(tmp_pa
 
     assert not bad.passed
     assert "no meat" in (bad.problem or "")
-    assert bad.screenshot == str(tmp_path / "bad.png")
+    assert bad.screenshots == [str(tmp_path / "bad.png")]
     assert good.passed
 
 
@@ -81,7 +86,7 @@ def test_a_check_fails_when_a_mod_logs_an_error_meanwhile(tmp_path: Path) -> Non
     game.entries.append({"level": "Error", "source": "Old", "text": "before"})
 
     def check_noisy(_: object) -> None:
-        game.entries.append({"level": "Error", "source": "Pets", "text": "lost a leg"})
+        game.fail()
 
     noisy, quiet = run(game, tmp_path, check_noisy=check_noisy, check_quiet=lambda _: None)
 
@@ -119,7 +124,55 @@ def test_a_file_is_loaded_and_its_checks_chosen_by_name(tmp_path: Path) -> None:
 def test_the_report_names_the_versions(tmp_path: Path) -> None:
     """A report says what it was found with."""
     results = run(FakeGame(), tmp_path, check_good=lambda _: None)
-    checks.write_report(results, {"game": "1.0", "mods": {"me.pets": "Pets 0.2.0"}}, tmp_path / "report.json")
+    checks.write_report(
+        results, {"Harness": {"game": "1.0", "mods": {"me.pets": "Pets 0.2.0"}}}, tmp_path / "report.json"
+    )
 
     report = json.loads((tmp_path / "report.json").read_text())
-    assert (report["mods"], report["checks"][0]["passed"]) == ({"me.pets": "Pets 0.2.0"}, True)
+    assert report["games"]["Harness"]["mods"] == {"me.pets": "Pets 0.2.0"}
+    assert report["checks"][0]["passed"]
+
+
+def test_a_check_gets_the_players_it_names(tmp_path: Path) -> None:
+    """The first player has any name, and the others their own."""
+    games = {name: cast(Game, FakeGame()) for name in ("Server", "Harness", "Second", "Third")}
+    got: list[tuple] = []
+
+    def check_some(game: object, third: object, server: object) -> None:
+        got.append((game, third, server))
+
+    def check_second(second: object) -> None:
+        got.append((second,))
+
+    def check_fourth(game: object, fourth: object) -> None:
+        got.append((game, fourth))
+
+    checks.call(check_some, games)
+    checks.call(check_second, games)
+    assert got == [(games["Harness"], games["Third"], games["Server"]), (games["Second"],)]
+    with pytest.raises(HarnessError, match="asks for fourth, but there are only Server, Harness"):
+        checks.call(check_fourth, games)
+
+    def check_bad(second: FakeGame) -> None:
+        second.fail()
+
+    module = ModuleType("pets")
+    vars(module).update({"__file__": "checks.py", "check_bad": check_bad})
+    (bad,) = checks.run(module, checks.checks_in(module, []), games, tmp_path)
+    assert bad.errors == ["Second, Pets: lost a leg"]
+    assert [Path(picture).name for picture in bad.screenshots] == ["bad-Harness.png", "bad-Second.png", "bad-Third.png"]
+
+
+def test_a_file_says_what_to_start() -> None:
+    """Without anything it's one player without mods."""
+    module = ModuleType("pets")
+    assert checks.plan(module) == Plan()
+
+    vars(module).update({"MODS": ["Pets"], "PLAYERS": 2, "SERVER": True, "MODS_OF": {"Server": []}, "WORLD": "Meadow"})
+    plan = checks.plan(module)
+    assert plan.names() == ["Server", "Harness", "Second"]
+    assert (plan.mods_for("Server"), plan.mods_for("Second"), plan.world) == ([], ["Pets"], "Meadow")
+
+    vars(module)["PLAYERS"] = 5
+    with pytest.raises(HarnessError, match="1 to 4 players, not 5"):
+        checks.plan(module)
