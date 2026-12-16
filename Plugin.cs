@@ -1,6 +1,7 @@
 using BepInEx;
 using BepInEx.Logging;
 
+using DevHarness.Measuring;
 using DevHarness.Remote;
 using DevHarness.Session;
 
@@ -68,6 +69,7 @@ public class DevHarnessPlugin : BaseUnityPlugin
             AudioListener.volume = 0f;
         }
 
+        Measurement.NextFrame();
         _starter.Update();
         _server.Update();
     }

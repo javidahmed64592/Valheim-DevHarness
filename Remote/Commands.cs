@@ -4,6 +4,7 @@ using System.Linq;
 using BepInEx.Bootstrap;
 
 using DevHarness.Driving;
+using DevHarness.Measuring;
 using DevHarness.Session;
 
 using Newtonsoft.Json.Linq;
@@ -37,6 +38,9 @@ internal sealed class Commands(WorldStarter starter)
             "look" => TestCharacter.LookAt(args.Has("id") ? TestCharacter.Middle(Things.Get(args.Text("id"))) : args.Position("position")),
             "move" => Do(() => TestCharacter.MoveTo(args.Flag("ground", true) ? Things.OnGround(args.Position("position")) : args.Position("position"))),
             "give" => TestCharacter.Give(args.Text("item"), args.Count("count", 1), args.Count("quality", 1), args.Flag("equip", false)),
+            "select" => Do(() => TestCharacter.SelectPiece(args.Text("piece"))),
+            "measure" => Do(() => Measurement.Start(args.Flag("methods", false))),
+            "measured" => Measurement.Stop(),
             _ => throw new CommandException($"There's no command {request.Command}."),
         };
     }

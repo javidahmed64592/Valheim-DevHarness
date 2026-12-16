@@ -79,12 +79,14 @@ def test_the_world_can_be_changed(game: Game, world: World) -> None:
     assert game.spawn("Boar", tamed=True) == BOAR
     assert game.give("Club", equip=True) == {"prefab": "Club"}
     game.save_on(BOAR, "level", "int", 3)
+    game.select("wood_floor")
     game.move([1, 2, 3])
     game.remove(BOAR)
 
     assert world.args("spawn")[0]["tamed"]
     assert world.args("give") == [{"item": "Club", "count": 1, "quality": 1, "equip": True}]
     assert world.args("write") == [{"id": "1:2", "name": "level", "kind": "int", "value": 3}]
+    assert world.args("select") == [{"piece": "wood_floor"}]
     assert world.args("move") == [{"position": [1, 2, 3], "ground": True}]
     assert world.args("remove") == [{"id": "1:2"}]
 
