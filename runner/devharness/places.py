@@ -40,7 +40,7 @@ def steam_game_dir(steam: Path, app_id: str = "892970", folder: str = "Valheim")
 
 
 def find_places(profile: str = "Default", env: dict[str, str] | None = None) -> Places:
-    """Find the folders for a mod manager profile name; raise HarnessError when the game or profile isn't there."""
+    """Find the folders for a mod manager profile name; raise HarnessError when the game isn't there."""
     env = dict(os.environ) if env is None else env
     user = Path(env.get("HOME", str(Path.home())))
     config = Path(env.get("XDG_CONFIG_HOME") or user / ".config")
@@ -53,11 +53,6 @@ def find_places(profile: str = "Default", env: dict[str, str] | None = None) -> 
     profile_dir = Path(
         env.get("DEVHARNESS_PROFILE_DIR") or config / "r2modmanPlus-local" / "Valheim" / "profiles" / profile
     )
-    if not (profile_dir / "BepInEx" / "core" / "BepInEx.Preloader.dll").is_file():
-        raise HarnessError(
-            f"There's no BepInEx in {profile_dir}. Pick another --profile or set DEVHARNESS_PROFILE_DIR."
-        )
-
     return Places(
         game=game,
         profile=profile_dir,

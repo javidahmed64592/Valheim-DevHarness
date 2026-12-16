@@ -4,7 +4,14 @@ from pathlib import Path
 import pytest
 
 from devharness.places import HarnessError
-from devharness.profile import build_bepinex, copy_world, select_mods
+from devharness.profile import (
+    build_bepinex,
+    copy_world,
+    merge_settings,
+    parse_setting,
+    select_mods,
+    write_settings,
+)
 
 
 def add_mod(plugins: Path, name: str, *needs: str) -> None:
@@ -62,3 +69,26 @@ def test_worlds_are_copied_in_both_formats(tmp_path: Path) -> None:
     assert copy_world(worlds, "Old", target)
     assert not copy_world(worlds, "None", target)
     assert sorted(path.name for path in target.iterdir()) == ["New", "Old.db", "Old.fwl"]
+
+
+def test_settings_are_written_as_bepinex_reads_them(tmp_path: Path) -> None:
+    settings = merge_settings(
+        {"me.pets": {"Bond": {"Max Level": 10, "Enabled": True}}},
+        parse_setting("me.pets:Bond:Max Level = 3"),
+        parse_setting("me.pets:Debug:Names=a=b, c"),
+    )
+    write_settings(tmp_path, settings)
+
+    text = (tmp_path / "me.pets.cfg").read_text()
+    assert text == "[Bond]\nMax Level = 3\nEnabled = true\n\n[Debug]\nNames = a=b, c\n"
+
+
+@pytest.mark.parametrize("wrong", ["", "me.pets", "me.pets:Bond", "me.pets:Bond:Max Level"])
+def test_a_setting_without_all_its_parts_is_refused(wrong: str) -> None:
+    with pytest.raises(HarnessError, match="isn't a setting"):
+        parse_setting(wrong)
+
+
+def test_settings_stay_in_the_config_folder(tmp_path: Path) -> None:
+    with pytest.raises(HarnessError, match="isn't a mod's GUID"):
+        write_settings(tmp_path, {"../elsewhere": {"A": {"B": 1}}})

@@ -29,6 +29,8 @@ internal sealed class WorldStarter(SessionOptions options)
     /// <summary>Frames to leave the main menu after it appears, so the game and other mods finish setting it up.</summary>
     private const int MenuFrames = 10;
 
+    private const string Seed = "DevHarness";
+
     private int _menuFrames;
 
     public SessionPhase Phase { get; private set; }
@@ -76,7 +78,7 @@ internal sealed class WorldStarter(SessionOptions options)
             }
 
             Game.SetProfile(character, FileHelpers.FileSource.Local);
-            World world = global::World.GetCreateWorld(options.World, FileHelpers.FileSource.Local);
+            World world = LoadOrCreate(options.World);
             if (world.m_dataError != global::World.SaveDataError.None)
             {
                 Fail($"The world {options.World} couldn't be loaded: {world.m_dataError}.");
@@ -99,6 +101,20 @@ internal sealed class WorldStarter(SessionOptions options)
         }
     }
 
+    /// <summary>As <see cref="World.GetCreateWorld"/>, but a new world always gets the same seed, so tests can be repeated.</summary>
+    private static World LoadOrCreate(string name)
+    {
+        if (SaveSystem.TryGetSaveByName(name, SaveDataType.World, out SaveWithBackups save) && !save.IsDeleted)
+        {
+            return global::World.LoadWorld(save);
+        }
+
+        World world = new(name, Seed) { m_fileSource = FileHelpers.FileSource.Local };
+        SaveSystem.SetSaveNumber(0u);
+        world.SaveWorldFWLData(DateTime.Now);
+        return world;
+    }
+
     private void Fail(string problem)
     {
         Phase = SessionPhase.Failed;
@@ -109,7 +125,7 @@ internal sealed class WorldStarter(SessionOptions options)
     private static bool IsPlaying()
     {
         Player player = Player.m_localPlayer;
-        return player != null && !player.InIntro() && !player.IsTeleporting() && Hud.instance != null
+        return player != null && !player.InIntro() && !player.InCutscene() && !player.IsTeleporting() && Hud.instance != null
             && (!Hud.instance.m_loadingScreen.gameObject.activeSelf || Mathf.Approximately(Hud.instance.m_loadingScreen.alpha, 0f))
             && ZNetScene.instance != null && ZNetScene.instance.IsAreaReady(player.transform.position);
     }

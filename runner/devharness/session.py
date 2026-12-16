@@ -9,13 +9,13 @@ import signal
 import socket
 import subprocess
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from devharness.client import Client
 from devharness.places import HarnessError, Places
-from devharness.profile import build_bepinex, copy_world, select_mods
+from devharness.profile import Settings, build_bepinex, copy_world, select_mods, write_settings
 
 GAME_PROCESS = "valheim.x86_64"
 STATE_FILE = "session.json"
@@ -47,6 +47,8 @@ class Session:
     display: str
     wayland_display: str
     run: str
+    mods: list[str] = field(default_factory=list)
+    settings: Settings = field(default_factory=dict)
 
     def client(self, timeout: float = 30) -> Client:
         """Connect to the game."""
@@ -96,6 +98,7 @@ def start(
     character: str,
     size: tuple[int, int],
     timeout: float,
+    settings: Settings | None = None,
 ) -> tuple[Session, dict[str, Any]]:
     """Start the game hidden and wait until the character stands in the test world.
 
@@ -107,12 +110,20 @@ def start(
         raise HarnessError(f"Valheim is already running (process {games[0]}). Close it first.")
     if shutil.which("gamescope") is None:
         raise HarnessError("gamescope isn't installed. It provides the hidden display.")
+    if shutil.which("xdotool") is None:
+        raise HarnessError("xdotool isn't installed. It presses the keys.")
+
+    if not (places.profile / "BepInEx" / "core" / "BepInEx.Preloader.dll").is_file():
+        raise HarnessError(
+            f"There's no BepInEx in {places.profile}. Pick another --profile or set DEVHARNESS_PROFILE_DIR."
+        )
 
     home = places.home / "session"
     if home.exists():
         shutil.rmtree(home)
     selected = select_mods(places.profile / "BepInEx" / "plugins", mods)
     build_bepinex(places.profile / "BepInEx", home / "BepInEx", selected, harness_dll)
+    write_settings(home / "BepInEx" / "config", settings or {})
     saves = home / "config" / "unity3d" / "IronGate" / "Valheim"
     copy_world(places.worlds, world, saves / "worlds_local")
     (saves / "characters_local").mkdir()
@@ -151,7 +162,7 @@ def start(
     deadline = time.monotonic() + timeout
     session: Session | None = None
     try:
-        session = _wait_for_display(launched, run, port, token, deadline)
+        session = replace(_wait_for_display(launched, run, port, token, deadline), mods=mods, settings=settings or {})
         state = places.home / STATE_FILE
         state.touch(mode=0o600)
         state.write_text(json.dumps(asdict(session)), encoding="utf-8")
