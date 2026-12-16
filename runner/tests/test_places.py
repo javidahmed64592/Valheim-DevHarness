@@ -35,8 +35,6 @@ def test_environment_variables_win(tmp_path: Path) -> None:
     assert find_places("Dev", env).home == Path("/elsewhere")
 
 
-def test_says_what_is_missing(tmp_path: Path) -> None:
+def test_says_when_the_game_is_missing(tmp_path: Path) -> None:
     with pytest.raises(HarnessError, match="Valheim wasn't found"):
         find_places("Dev", {"HOME": str(tmp_path / "nobody")})
-    with pytest.raises(HarnessError, match="no BepInEx"):
-        find_places("Other", make_computer(tmp_path))

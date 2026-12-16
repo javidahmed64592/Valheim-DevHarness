@@ -9,13 +9,13 @@ Lets scripts and AI agents test your mods in the real game: starts Valheim hidde
 There are two parts:
 
 - **The mod** loads the test world and answers commands. It only wakes up when the runner starts the game. With it installed in a normal profile, nothing happens.
-- **The runner**, in [`runner/`](https://github.com/javidahmed64592/Valheim-DevHarness/tree/main/runner), starts the game on a hidden display, takes pictures of it and closes it again.
+- **The runner**, in [`runner/`](https://github.com/javidahmed64592/Valheim-DevHarness/tree/main/runner), starts the game on a hidden display, plays it with real key presses, and reports which of your checks passed.
 
 ## What You Need
 
 - Linux with Steam running, and Valheim installed. Don't have Valheim open yourself: the runner won't start a second one.
 - An [r2modman](https://thunderstore.io/c/valheim/p/ebkr/r2modman/) profile with BepInEx and the mods you want to test.
-- [gamescope](https://github.com/ValveSoftware/gamescope) for the hidden display, and [uv](https://docs.astral.sh/uv/) to run the runner.
+- [gamescope](https://github.com/ValveSoftware/gamescope) for the hidden display, `xdotool` for the keys and mouse, and [uv](https://docs.astral.sh/uv/) to run the runner.
 
 Other systems aren't supported.
 
@@ -31,10 +31,56 @@ uv run devharness log                                               # the path o
 uv run devharness stop
 ```
 
-- `start` loads only the mods you name and the ones they depend on, with default settings.
-- `--world` plays a copy of one of your local worlds. Without it, or with a name you don't have, the world is new.
+- `start` loads only the mods you name and the ones they depend on, with default settings. Change one with `--set "author.mod:Section:Name=Value"`.
+- `--world` plays a copy of one of your local worlds. Without it, or with a name you don't have, the world is new, always with the same seed.
 - The character is always new. Each `start` throws the last session's world, character and settings away.
 - The game is muted, and keeps running until `stop`.
+
+### Playing
+
+```bash
+uv run devharness press Alt+H                                   # or hold it: press W --seconds 2
+uv run devharness console spawn Boar 2                          # any console command; cheats are on
+uv run devharness send state                                    # health, position, inventory, what it looks at
+uv run devharness send find '{"prefab": "Boar", "radius": 20}'  # things nearby, with their ids
+```
+
+Keys and clicks go to the hidden display only, so mods see a real keyboard and mouse while you keep using yours.
+
+| `send` | What it does |
+| ------ | ------------ |
+| `state` | The character: health, position, inventory, what the crosshair is on, time and weather |
+| `find`, `thing` | Things nearby by `prefab` and `radius`, or one by `id` |
+| `spawn`, `remove` | Make a `prefab` (with `distance` or `position`, `level`, `tamed`), or take one away by `id` |
+| `read`, `write` | Values saved on a thing: `{"id": ..., "fields": {"level": "int"}}`, or one `name`, `kind` and `value` |
+| `give` | Put an `item` in the inventory (`count`, `quality`, `equip`) |
+| `look`, `move` | Turn the camera to an `id` or `position`; put the character at a `position` nearby |
+| `windows` | The texts on the screen, and the buttons with where to click them |
+| `events` | Messages and hits `since` a number, which `state` gives as `lastEvent` |
+
+### Checks
+
+A file of checks is Python. Every function called `check_...` gets a [`Game`](https://github.com/javidahmed64592/Valheim-DevHarness/blob/main/runner/devharness/game.py) to play:
+
+```python
+MODS = ["BondedCompanion"]
+
+def check_bonding(game):
+    """H bonds a tame boar."""
+    boar = game.spawn("Boar", tamed=True)
+    game.stand_by(boar)
+    since = game.now()
+    game.press("H")
+    game.wait_for_message("is now your companion", since)
+```
+
+```bash
+uv run devharness --profile Dev check ../path/to/checks.py   # --only bonding, --keep to leave the game open
+```
+
+It starts the game if it isn't running, prints `PASS` or `FAIL` for each check, and saves a report and a picture of each failure.
+A check also fails when anything logs an error while it runs.
+`MODS`, `SETTINGS` and `WORLD` at the top of the file say what to start with, and `before_each(game)` runs before every check.
 
 ## Your Own Game Is Safe
 

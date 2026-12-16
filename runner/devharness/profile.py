@@ -5,11 +5,15 @@ import re
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from devharness.places import HarnessError
 
 BEPINEX = "BepInExPack_Valheim"
 HARNESS = "DevHarness"
+
+# Settings by mod GUID, section and name: {"author.mod": {"General": {"Enabled": False}}}
+Settings = dict[str, dict[str, dict[str, Any]]]
 
 
 def plugin_folders(plugins: Path) -> dict[str, Path]:
@@ -59,6 +63,40 @@ def build_bepinex(source: Path, target: Path, mods: Iterable[Path], harness_dll:
         shutil.copytree(mod, plugins / mod.name)
     (plugins / HARNESS).mkdir()
     shutil.copy2(harness_dll, plugins / HARNESS / harness_dll.name)
+
+
+def parse_setting(text: str) -> Settings:
+    """Read a setting such as `author.mod:Section:Name=Value`."""
+    match = re.fullmatch(r"([^:]+):([^:]+):([^=]+)=(.*)", text)
+    if match is None:
+        raise HarnessError(f"{text!r} isn't a setting like author.mod:Section:Name=Value.")
+    guid, section, name, value = match.groups()
+    return {guid: {section: {name.strip(): value.strip()}}}
+
+
+def merge_settings(*several: Settings) -> Settings:
+    """Put settings together; later ones win."""
+    merged: Settings = {}
+    for settings in several:
+        for guid, sections in settings.items():
+            for section, values in sections.items():
+                merged.setdefault(guid, {}).setdefault(section, {}).update(values)
+    return merged
+
+
+def write_settings(config: Path, settings: Settings) -> None:
+    """Write the mods' config files with just these settings. BepInEx fills in the others when the mod loads."""
+    for guid, sections in settings.items():
+        if "/" in guid:
+            raise HarnessError(f"{guid!r} isn't a mod's GUID.")
+        lines = []
+        for section, values in sections.items():
+            lines += [f"[{section}]", *(f"{name} = {_setting_text(value)}" for name, value in values.items()), ""]
+        (config / f"{guid}.cfg").write_text("\n".join(lines), encoding="utf-8")
+
+
+def _setting_text(value: Any) -> str:
+    return str(value).lower() if isinstance(value, bool) else str(value)
 
 
 def copy_world(worlds: Path, name: str, target: Path) -> bool:
