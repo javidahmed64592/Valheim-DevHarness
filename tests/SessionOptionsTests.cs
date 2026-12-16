@@ -65,6 +65,39 @@ public class SessionOptionsTests
         Assert.NotNull(problem);
     }
 
+    [Fact]
+    public void ASessionIsAloneUnlessTheRunnerSaysSo()
+    {
+        Assert.True(Read(out SessionOptions options, out _));
+        Assert.Equal(SessionRole.Alone, options.Role);
+        Assert.Equal(0, options.PlayPort);
+    }
+
+    [Fact]
+    public void ASessionCanPlayWithOthers()
+    {
+        _variables[SessionOptions.RoleVariable] = "guest";
+        _variables[SessionOptions.PlayPortVariable] = "5432";
+
+        Assert.True(Read(out SessionOptions options, out _));
+        Assert.Equal(SessionRole.Guest, options.Role);
+        Assert.Equal(5432, options.PlayPort);
+    }
+
+    [Theory]
+    [InlineData("spectator", "5432")]
+    [InlineData("7", "5432")]
+    [InlineData("host", null)]
+    [InlineData("host", "0")]
+    public void ARoleNeedsToExistAndHaveAPort(string role, string port)
+    {
+        _variables[SessionOptions.RoleVariable] = role;
+        _variables[SessionOptions.PlayPortVariable] = port;
+
+        Assert.False(Read(out _, out string problem));
+        Assert.NotNull(problem);
+    }
+
     private bool Read(out SessionOptions options, out string problem)
     {
         return SessionOptions.TryRead(_variables.GetValueOrDefault, out options, out problem);

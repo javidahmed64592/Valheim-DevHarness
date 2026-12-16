@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from valheim_devharness import session as sessions
-from valheim_devharness.client import Client
+from valheim_devharness.client import Client, CommandError
 from valheim_devharness.controls import Controls
-from valheim_devharness.places import HarnessError, Places
+from valheim_devharness.places import HarnessError
 
 Thing = dict[str, Any]
 
@@ -37,13 +37,16 @@ def read_log(text: str) -> list[dict[str, str]]:
 
 
 class Game:
-    """A running test session. Things in the world are dictionaries with at least `id`, `prefab` and `position`."""
+    """One game of the session. Things in the world are dictionaries with at least `id`, `prefab` and `position`.
 
-    def __init__(self, places: Places, session: sessions.Session, client: Client) -> None:
-        """Use a session and a connection to it."""
-        self.controls = Controls(session.display)
-        self._places = places
-        self._session = session
+    In the dedicated server there's no character, so only what doesn't need one works there.
+    """
+
+    def __init__(self, running: sessions.Running, client: Client) -> None:
+        """Use a running game and a connection to it."""
+        self.name = running.name
+        self.controls = Controls(running.display)
+        self._running = running
         self._client = client
 
     # Reading the game
@@ -86,12 +89,12 @@ class Game:
 
     def log(self, *levels: str) -> list[dict[str, str]]:
         """Return the BepInEx log's entries, of some levels only if given, such as `Error`."""
-        text = sessions.log_file(self._places).read_text(encoding="utf-8", errors="replace")
+        text = self._running.log_file().read_text(encoding="utf-8", errors="replace")
         return [entry for entry in read_log(text) if not levels or entry["level"] in levels]
 
     def screenshot(self, target: Path) -> Path:
         """Save a picture of the game."""
-        return sessions.screenshot(self._session, target)
+        return sessions.screenshot(self._running, target)
 
     # Changing the world
 
@@ -140,9 +143,19 @@ class Game:
         """Press a key such as `H` or `Alt+H`, for a while if given."""
         self.controls.press(keys, seconds)
 
-    def move(self, position: list[float], *, ground: bool = True) -> None:
+    def move(self, position: list[float], *, ground: bool = True, timeout: float = 5) -> None:
         """Put the character somewhere near, on the ground."""
-        self.send("move", position=position, ground=ground)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                self.send("move", position=position, ground=ground)
+            except CommandError:
+                # For a moment after something new turns up there, the place counts as not loaded.
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.1)
+            else:
+                return
 
     def look_at(self, target: Thing | list[float], timeout: float = 5) -> None:
         """Turn the camera to a thing or a position."""
@@ -227,13 +240,3 @@ def beside(here: list[float], there: list[float], distance: float) -> list[float
 
 def _name(target: Thing | list[float]) -> str:
     return str(target.get("name") or target["prefab"]) if isinstance(target, dict) else str(target)
-
-
-def connect(places: Places) -> tuple[Game, Client]:
-    """Return the running session to play, and its connection to close afterwards."""
-    session = sessions.current(places)
-    if session is None:
-        msg = "No session is running. Start one with `devharness start`."
-        raise HarnessError(msg)
-    client = session.client()
-    return Game(places, session, client), client

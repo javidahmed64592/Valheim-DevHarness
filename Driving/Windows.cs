@@ -23,7 +23,7 @@ internal static class Windows
             ["size"] = new JArray(Screen.width, Screen.height),
             ["texts"] = new JArray(Object.FindObjectsByType<TMP_Text>(FindObjectsSortMode.None)
                 .Where(IsSeen)
-                .Select(text => new JObject { ["text"] = text.text, ["at"] = Middle(text.rectTransform, text.canvas) })
+                .Select(text => new JObject { ["text"] = text.text, ["at"] = Middle(text.rectTransform, text.canvas), ["box"] = Box(text) })
                 .Where(IsOnScreen)
                 .ToArray<object>()),
             ["controls"] = new JArray(Object.FindObjectsByType<Selectable>(FindObjectsSortMode.None)
@@ -62,6 +62,20 @@ internal static class Windows
         Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
         Vector2 middle = RectTransformUtility.WorldToScreenPoint(camera, (Corners[0] + Corners[2]) / 2f);
         return new JArray(Mathf.RoundToInt(middle.x), Mathf.RoundToInt(Screen.height - middle.y));
+    }
+
+    /// <summary>
+    /// Left, top, right and bottom of the letters in pixels from the top left. A text can be shorter than the space it
+    /// has, or grow out of it.
+    /// </summary>
+    private static JArray Box(TMP_Text text)
+    {
+        Camera camera = text.canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : text.canvas.worldCamera;
+        Bounds letters = text.textBounds;
+        Vector2 one = RectTransformUtility.WorldToScreenPoint(camera, text.transform.TransformPoint(letters.min));
+        Vector2 other = RectTransformUtility.WorldToScreenPoint(camera, text.transform.TransformPoint(letters.max));
+        return new JArray(Mathf.RoundToInt(one.x), Mathf.RoundToInt(Screen.height - other.y), Mathf.RoundToInt(other.x),
+            Mathf.RoundToInt(Screen.height - one.y));
     }
 
     private static bool IsSeen(TMP_Text text)

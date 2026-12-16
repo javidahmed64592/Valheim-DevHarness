@@ -26,10 +26,11 @@ internal static class Isolation
         try
         {
             harmony.PatchAll(typeof(Isolation).Assembly);
+            LocalPlay.Apply(harmony, options);
         }
         catch (Exception e)
         {
-            problem = $"Steam Cloud and achievements couldn't be turned off: {e}";
+            problem = $"The session couldn't be kept apart from your own game: {e}";
             return false;
         }
 

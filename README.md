@@ -15,6 +15,7 @@ There are two parts:
 
 - Linux with Steam running, and Valheim installed. Don't have Valheim open yourself: the runner won't start a second one.
 - An [r2modman](https://thunderstore.io/c/valheim/p/ebkr/r2modman/) profile with BepInEx and the mods you want to test.
+- For tests on a dedicated server: Valheim dedicated server from Steam, with BepInEx installed in its folder.
 - [gamescope](https://github.com/ValveSoftware/gamescope) for the hidden display, `xdotool` for the keys and mouse, and [uv](https://docs.astral.sh/uv/) to run the runner.
 
 Other systems aren't supported.
@@ -27,7 +28,7 @@ Build the mod once with `dotnet build -c Release`, then in `runner/`:
 uv run devharness --profile Dev start BetterHoe --world Dedicated   # returns once the character is in the world
 uv run devharness screenshot picture.png
 uv run devharness status                                            # where it is and which mods are loaded, as JSON
-uv run devharness log                                               # the path of the BepInEx log
+uv run devharness log                                               # where the BepInEx logs are
 uv run devharness stop
 ```
 
@@ -35,6 +36,8 @@ uv run devharness stop
 - `--world` plays a copy of one of your local worlds. Without it, or with a name you don't have, the world is new, always with the same seed.
 - The character is always new. Each `start` throws the last session's world, character and settings away.
 - The game is muted, and keeps running until `stop`.
+
+- `--use path/to/MyMod.dll` tests that build in place of the one in the profile, so you don't have to install it first.
 
 ### Playing
 
@@ -55,7 +58,7 @@ Keys and clicks go to the hidden display only, so mods see a real keyboard and m
 | `read`, `write` | Values saved on a thing: `{"id": ..., "fields": {"level": "int"}}`, or one `name`, `kind` and `value` |
 | `give` | Put an `item` in the inventory (`count`, `quality`, `equip`) |
 | `look`, `move` | Turn the camera to an `id` or `position`; put the character at a `position` nearby |
-| `windows` | The texts on the screen, and the buttons with where to click them |
+| `windows` | The texts on the screen with where their letters are, and the buttons with where to click them |
 | `events` | Messages and hits `since` a number, which `state` gives as `lastEvent` |
 
 ### Checks
@@ -81,6 +84,34 @@ uv run devharness --profile Dev check ../path/to/checks.py   # --only bonding, -
 It starts the game if it isn't running, prints `PASS` or `FAIL` for each check, and saves a report and a picture of each failure.
 A check also fails when anything logs an error while it runs.
 `MODS`, `SETTINGS` and `WORLD` at the top of the file say what to start with, and `before_each(game)` runs before every check.
+
+### Several Players
+
+Up to four hidden games can play together on your one computer and Steam account:
+
+```bash
+uv run devharness --profile Dev start BetterChatting --players 2           # Second joins Harness's world
+uv run devharness --profile Dev start BetterChatting --players 2 --server  # both join a dedicated server
+uv run devharness press Enter --player Second
+uv run devharness console skiptime 300 --player Server
+```
+
+The players are called Harness, Second, Third and Fourth. Commands go to Harness unless you name another with `--player`.
+In a file of checks, `PLAYERS` and `SERVER` ask for them, and a check names the ones it needs:
+
+```python
+MODS = ["BetterChatting"]
+PLAYERS = 3
+SERVER = True
+MODS_OF = {"Third": [], "Server": []}  # these two play without the mod
+
+def check_whisper(game, second, third):
+    """Only the player it's for gets a whisper."""
+```
+
+- The games are connected directly, not through Steam, and only on your computer. Your friends don't see a game to join.
+- Each player has an identity of its own, such as `DevHarness_Second`, in place of your Steam ID.
+- Anything in a mod that talks to Steam or PlayFab about players, such as crossplay, can't be tested this way.
 
 ## Your Own Game Is Safe
 

@@ -26,6 +26,9 @@ class Places:
     home: Path
     """Everything the harness writes (`DEVHARNESS_HOME_DIR`)."""
 
+    server: Path | None = None
+    """The dedicated server's install folder, if there is one (`DEVHARNESS_SERVER_DIR`)."""
+
 
 def steam_game_dir(steam: Path, app_id: str = "892970", folder: str = "Valheim") -> Path | None:
     """Return the folder Steam installed the game in, looking through all its libraries."""
@@ -54,9 +57,11 @@ def find_places(profile: str = "Default", env: dict[str, str] | None = None) -> 
     profile_dir = Path(
         env.get("DEVHARNESS_PROFILE_DIR") or config / "r2modmanPlus-local" / "Valheim" / "profiles" / profile
     )
+    steam_server = steam_game_dir(data / "Steam", "896660", "Valheim dedicated server")
     return Places(
         game=game,
         profile=profile_dir,
         worlds=Path(env.get("DEVHARNESS_WORLDS_DIR") or config / "unity3d" / "IronGate" / "Valheim" / "worlds_local"),
         home=Path(env.get("DEVHARNESS_HOME_DIR") or data / "devharness"),
+        server=Path(env["DEVHARNESS_SERVER_DIR"]) if env.get("DEVHARNESS_SERVER_DIR") else steam_server,
     )
