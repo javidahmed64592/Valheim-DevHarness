@@ -12,7 +12,7 @@ import secrets
 import shutil
 import signal
 import socket
-import subprocess
+import subprocess  # nosec B404 - starts the game and takes its pictures, no shell
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path

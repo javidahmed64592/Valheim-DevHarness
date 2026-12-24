@@ -2,7 +2,7 @@
 
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404 - runs a fixed tool, no shell
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
